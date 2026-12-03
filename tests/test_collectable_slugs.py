@@ -73,7 +73,8 @@ class CronDiscoversDbRivalsTests(unittest.TestCase):
         self.assertEqual(count_for("milei", "pulso.ai_visibility"), 0)
         self.assertEqual(count_for("milei", "pulso.meta_ads"), 0)
         self.assertEqual(count_for("milei", "pulso.suspicious"), 0)
-        self.assertEqual(count_for("milei", "pulso.crisis"), 0)
+        # crisis se invoca también en media_only; pulso.crisis se filtra por crisis_agent_settings.enabled.
+        self.assertEqual(count_for("milei", "pulso.crisis"), 1)
         self.assertEqual(count_for("milei", "pulso.google_ads"), 0)
         self.assertEqual(count_for("milei", "pulso.wikipedia"), 1)
         self.assertGreaterEqual(count_for("axel-kicillof", "pulso.wikipedia"), 1)
@@ -171,8 +172,37 @@ class CollectionPlanTests(unittest.TestCase):
         self.assertEqual(self._count(calls, "milei", "pulso.ai_visibility"), 0)
         self.assertEqual(self._count(calls, "milei", "pulso.meta_ads"), 0)
         self.assertEqual(self._count(calls, "milei", "pulso.suspicious"), 0)
-        self.assertEqual(self._count(calls, "milei", "pulso.crisis"), 0)
+        self.assertEqual(self._count(calls, "milei", "pulso.crisis"), 1)
         self.assertIn("media_only", out)
+
+    def test_media_only_runs_crisis_only_with_flag_and_not_other_expensive_steps(self):
+        code, calls, out = self._run(
+            ["diego-santilli"],
+            ["diego-santilli", "fernando-espinoza"],
+            {
+                "diego-santilli": {"country": "AR", "collection_mode": "full", "collection_paused": False},
+                "fernando-espinoza": {"country": "AR", "collection_mode": "media_only", "collection_paused": False},
+            },
+        )
+        self.assertEqual(code, 0)
+        slug = "fernando-espinoza"
+        self.assertEqual(self._count(calls, slug, "pulso.crisis"), 1)
+        self.assertEqual(self._count(calls, slug, "pulso.wikipedia"), 1)
+        self.assertEqual(self._count(calls, slug, "pulso.daily_brief"), 1)
+        for module in ("pulso.ai_visibility", "pulso.meta_ads", "pulso.suspicious", "pulso.google_ads"):
+            self.assertEqual(self._count(calls, slug, module), 0, module)
+        self.assertIn("cron_post_steps_skipped", out)
+
+    def test_media_only_crisis_respects_global_switch(self):
+        code, calls, out = self._run(
+            ["fernando-espinoza"],
+            ["fernando-espinoza"],
+            {"fernando-espinoza": {"country": "AR", "collection_mode": "media_only", "collection_paused": False}},
+            extra_env={"PULSO_CRISIS_AGENT_ENABLED": "false"},
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(self._count(calls, "fernando-espinoza", "pulso.crisis"), 0)
+        self.assertIn("crisis_agent_skipped", out)
 
     def test_spain_full_skips_meta_ads_by_country(self):
         code, calls, out = self._run(

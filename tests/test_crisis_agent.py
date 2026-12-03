@@ -422,3 +422,17 @@ class CronHookTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MediaOnlyCrisisGatingTests(unittest.TestCase):
+    """pulso.crisis decide por crisis_agent_settings.enabled, no por collection_mode."""
+
+    def test_enabled_media_only_candidate_is_listed_and_disabled_one_is_not(self):
+        store = MemoryStore([
+            {"id": "1", "slug": "fernando-espinoza", "enabled": True, "collection_mode": "media_only"},
+            {"id": "2", "slug": "milei", "enabled": False, "collection_mode": "media_only"},
+            {"id": "3", "slug": "pausado", "enabled": True, "collection_paused": True, "collection_mode": "media_only"},
+        ])
+        self.assertEqual([c["slug"] for c in store.list_enabled_candidates()], ["fernando-espinoza"])
+        self.assertEqual([c["slug"] for c in store.list_enabled_candidates("milei")], [])
+        self.assertEqual([c["slug"] for c in store.list_enabled_candidates("pausado")], [])

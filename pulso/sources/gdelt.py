@@ -50,10 +50,34 @@ _last_request_at = 0.0
 
 
 class Retryable(Exception):
-    def __init__(self, reason, status=None):
+    def __init__(self, reason, status=None, retry_after=None):
         self.reason = reason
         self.status = status
+        self.retry_after = retry_after
         super().__init__(reason)
+
+
+MAX_RETRY_AFTER_SECONDS = 60.0
+
+
+def parse_retry_after(value) -> float | None:
+    """Retry-After en segundos (la forma fecha HTTP no se usa en GDELT). Tope para no colgar el cron."""
+    try:
+        seconds = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    if seconds <= 0:
+        return None
+    return min(seconds, MAX_RETRY_AFTER_SECONDS)
+
+
+def wait_honoring_retry_after(retry_state) -> float:
+    """Backoff exponencial; si GDELT manda Retry-After, se espera al menos eso (con tope)."""
+    base = RETRY_WAIT(retry_state)
+    outcome = getattr(retry_state, "outcome", None)
+    exc = outcome.exception() if outcome is not None and outcome.failed else None
+    extra = getattr(exc, "retry_after", None)
+    return max(base, extra) if extra else base
 
 
 def is_transient_gdelt_error(exc: BaseException) -> bool:
@@ -242,6 +266,8 @@ class GdeltSource(Source):
         try:
             payload = await self._request(url)
             articles = parse_articles(payload)
+            # Diagnóstico: una respuesta {} (sin la clave "articles") no es lo mismo que una lista vacía.
+            empty_payload = isinstance(payload, dict) and "articles" not in payload
         except Exception as exc:
             typ = type(exc).__name__
             reason = getattr(exc, "reason", None)
@@ -305,6 +331,8 @@ class GdeltSource(Source):
             "sourcecountry": country,
             "timespan": timespan,
             "last_count": len(result.mentions),
+            "articles_raw": len(articles),
+            "empty_payload": empty_payload,
         }
         return result
 
@@ -312,7 +340,7 @@ class GdeltSource(Source):
         headers = {"User-Agent": self.settings.user_agent, "Accept": "application/json"}
         async for attempt in AsyncRetrying(
             stop=stop_after_attempt(3),
-            wait=RETRY_WAIT,
+            wait=wait_honoring_retry_after,
             retry=retry_if_exception_type((httpx.TimeoutException, httpx.NetworkError, Retryable)),
             reraise=True,
         ):
@@ -326,7 +354,11 @@ class GdeltSource(Source):
                 ) as client:
                     response = await client.get(url)
                     if response.status_code == 429:
-                        raise Retryable("rate_limited", status=429)
+                        raise Retryable(
+                            "rate_limited",
+                            status=429,
+                            retry_after=parse_retry_after(response.headers.get("retry-after")),
+                        )
                     if response.status_code >= 500:
                         raise Retryable("upstream_5xx", status=response.status_code)
                     response.raise_for_status()

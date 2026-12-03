@@ -23,6 +23,8 @@ from pulso.sources.gdelt import (
     is_transient_gdelt_error,
     wait_for_slot,
     Retryable,
+    parse_retry_after,
+    wait_honoring_retry_after,
     gdelt_slot_minute,
     gdelt_slot_matches,
     next_gdelt_run_at,
@@ -248,6 +250,58 @@ class FetchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.feeds_ok, 0)
         self.assertTrue(result.soft_failure)
         self.assertTrue(any("rate_limited" in e for e in result.errors))
+
+    async def test_cursor_tells_empty_payload_from_empty_list(self):
+        r_obj = await self.fetch_with((200, {}))
+        self.assertEqual(r_obj.feeds_ok, 1)
+        self.assertEqual(r_obj.cursor["articles_raw"], 0)
+        self.assertTrue(r_obj.cursor["empty_payload"])
+        r_list = await self.fetch_with((200, {"articles": []}))
+        self.assertEqual(r_list.cursor["articles_raw"], 0)
+        self.assertFalse(r_list.cursor["empty_payload"])
+        articles = json.loads((FIXTURES / "articles.json").read_text())
+        r_full = await self.fetch_with((200, articles))
+        self.assertEqual(r_full.cursor["articles_raw"], len(articles["articles"]))
+
+    def test_retry_after_is_parsed_and_capped(self):
+        self.assertEqual(parse_retry_after("12"), 12.0)
+        self.assertEqual(parse_retry_after("9999"), 60.0)
+        self.assertIsNone(parse_retry_after("0"))
+        self.assertIsNone(parse_retry_after("mañana"))
+        self.assertIsNone(parse_retry_after(None))
+
+    def test_wait_honors_retry_after_but_not_below_backoff(self):
+        class Outcome:
+            failed = True
+            def __init__(self, exc): self._exc = exc
+            def exception(self): return self._exc
+        class State:
+            attempt_number = 1
+            def __init__(self, exc): self.outcome = Outcome(exc)
+        with patch("pulso.sources.gdelt.RETRY_WAIT", wait_none()):
+            self.assertEqual(wait_honoring_retry_after(State(Retryable("rate_limited", 429, retry_after=25.0))), 25.0)
+            self.assertEqual(wait_honoring_retry_after(State(Retryable("rate_limited", 429))), 0)
+
+    async def test_429_retry_after_header_is_read(self):
+        state = {"n": 0}
+        waits = []
+
+        def payload(request):
+            state["n"] += 1
+            if state["n"] == 1:
+                return httpx.Response(429, content=b"Please limit requests", headers={"Retry-After": "7"})
+            return httpx.Response(200, json={"articles": []})
+
+        import pulso.sources.gdelt as g
+        real = g.wait_honoring_retry_after
+        def spy(rs):
+            value = real(rs)
+            waits.append(value)
+            return 0
+        with patch("pulso.sources.gdelt.wait_honoring_retry_after", new=spy):
+            result = await self.fetch_with(payload)
+        self.assertEqual(result.feeds_ok, 1)
+        self.assertEqual(waits, [7.0])
 
     async def test_persistent_429_is_soft_failure(self):
         def payload(request):
