@@ -243,6 +243,9 @@ def main():
             run_classifier(child_args)
             mode = effective_collection_mode(plan, env_slugs)
             # media_only: medios + clasificador + Wikipedia + resumen + contradicciones.
+            # Equipo de acción (crisis): también corre en media_only, pero solo si el candidato tiene
+            # crisis_agent_settings.enabled=true y no está pausado; pulso.crisis filtra por eso
+            # (list_enabled_candidates) y no hace nada para los demás.
             # Si la DB no trae modo, se conserva el recorte de rivales solo presentes en la DB.
             if mode == MEDIA_ONLY:
                 reason = (
@@ -252,6 +255,7 @@ def main():
                 )
                 log(event="cron_post_steps_skipped", reason=reason, candidate=slug)
                 run_wikipedia(child_args, remaining=timeout - (time.monotonic() - started))
+                run_crisis_agent(child_args)
                 run_daily_brief(child_args)
                 run_inconsistency(child_args)
                 continue
