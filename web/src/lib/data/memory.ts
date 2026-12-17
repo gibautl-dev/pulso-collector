@@ -6,6 +6,7 @@ import { dayKey, startOfDay } from "@/lib/time";
 import { hasDuplicatePending, matchExistingCandidate, slugifyName } from "@/lib/rival-suggest";
 import { normalizeMetaAd } from "@/lib/meta-ads";
 import type { MentionPage, PulsoRepo } from "./repo";
+import type { PollFirm, PollWave, PollWaveInput } from "@/lib/polls";
 
 export interface FixtureData {
   exported_at?: string;
@@ -46,6 +47,9 @@ export interface FixtureData {
   spend_report?: SpendReport | null;
   /** Modo local: simula que hoy se alcanzó el tope de En la IA. */
   ai_visibility_cap_reached_today?: boolean | string[];
+  /** Pulso Index: encuestadoras. undefined = migración sin aplicar. */
+  poll_firms?: PollFirm[];
+  poll_waves?: PollWave[];
 }
 
 /** Usuario del modo local (sin login). */
@@ -266,6 +270,51 @@ export class MemoryRepo implements PulsoRepo {
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .slice(0, limit)
       .map((r) => ({ id: r.id, candidate_id: r.candidate_id, question: r.question, status: r.status, answer: r.answer, page: r.page ?? null, created_at: r.created_at }));
+  }
+  async listPulsoIndexMentions(candidateId: string, sinceIso: string) {
+    const since = Date.parse(sinceIso);
+    const items = this.data.mentions
+      .filter((m) => m.candidate_id === candidateId && Date.parse(m.published_at) >= since)
+      .slice()
+      .sort((a, b) => a.published_at.localeCompare(b.published_at));
+    return { items, truncated: false };
+  }
+  async listPollFirms() {
+    return this.data.poll_firms ? [...this.data.poll_firms].sort((a, b) => a.name.localeCompare(b.name, "es")) : null;
+  }
+  async listPollWaves() {
+    if (!this.data.poll_waves) return this.data.poll_firms ? [] : null;
+    return [...this.data.poll_waves].sort((a, b) => b.field_end.localeCompare(a.field_end) || b.created_at.localeCompare(a.created_at));
+  }
+  async savePollWave(input: PollWaveInput) {
+    if (!(await this.isStaff())) throw new Error("Solo el equipo de Active puede cargar encuestas");
+    if (!this.data.poll_firms) throw new Error("Todavía no se aplicó la migración de Pulso Index (deploy/pulso_index.sql)");
+    if (!this.data.poll_firms.some((f) => f.id === input.firm_id)) throw new Error("Encuestadora no válida");
+    const waves = (this.data.poll_waves ??= []);
+    const dup = waves.find(
+      (w) => w.id !== input.id && w.firm_id === input.firm_id && w.scope === input.scope && w.field_start === input.field_start && w.field_end === input.field_end,
+    );
+    if (dup) throw new Error("Esa ola ya está cargada (misma firma, alcance y fechas de campo).");
+    const existing = input.id ? waves.find((w) => w.id === input.id) : undefined;
+    if (input.id && !existing) throw new Error("No se encontró la ola (o no tenés permiso).");
+    const id = existing?.id ?? crypto.randomUUID();
+    const { results, ...rest } = input;
+    const wave: PollWave = {
+      ...rest,
+      id,
+      created_at: existing?.created_at ?? new Date().toISOString(),
+      results: results.map((r) => ({ ...r, id: crypto.randomUUID(), wave_id: id })),
+    };
+    if (existing) waves.splice(waves.indexOf(existing), 1, wave);
+    else waves.push(wave);
+    return id;
+  }
+  async deletePollWave(id: string) {
+    if (!(await this.isStaff())) throw new Error("Solo el equipo de Active puede borrar encuestas");
+    const waves = this.data.poll_waves ?? [];
+    const i = waves.findIndex((w) => w.id === id);
+    if (i < 0) throw new Error("No se encontró la ola (o no tenés permiso).");
+    waves.splice(i, 1);
   }
   async dataTimestamp() {
     return this.data.exported_at ?? null;

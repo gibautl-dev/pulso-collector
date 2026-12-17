@@ -12,6 +12,8 @@ import { hasDuplicatePending, slugifyName } from "@/lib/rival-suggest";
 import { asCitations, asStringList } from "@/lib/ai-visibility";
 import { normalizeMetaAd } from "@/lib/meta-ads";
 import type { MentionPage, PulsoRepo } from "./repo";
+import type { IndexMention } from "@/lib/pulso-index";
+import type { PollFirm, PollWave, PollWaveInput } from "@/lib/polls";
 
 // Columnas explícitas: nunca pedimos settings/cursor de candidate_sources
 // (pueden contener URLs privadas) ni nada que la app no muestre.
@@ -418,6 +420,122 @@ export class SupabaseRepo implements PulsoRepo {
       throw new Error(`Error leyendo preguntas: ${res.error.message}`);
     }
     return (res.data as AssistantQuestion[]) ?? [];
+  }
+
+  async listPulsoIndexMentions(candidateId: string, sinceIso: string): Promise<{ items: IndexMention[]; truncated: boolean }> {
+    // Columnas mínimas; de metrics solo lo que usa el índice (categoría de canal y video padre).
+    const cols =
+      "source,url,title,author,author_handle,published_at,account_relation,tone,tone_confidence,target,relevance,classified_at,channel_category:metrics->>channel_category,video_id:metrics->>video_id";
+    const page = 1000;
+    const maxPages = 60;
+    const items: IndexMention[] = [];
+    for (let p = 0; p < maxPages; p++) {
+      const res = await this.db
+        .from("mentions")
+        .select(cols)
+        .eq("candidate_id", candidateId)
+        .gte("published_at", sinceIso)
+        .order("published_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(p * page, p * page + page - 1);
+      const rows = check<Record<string, unknown>[]>(res as never, "menciones para Pulso Index") ?? [];
+      for (const r of rows) {
+        const metrics: Record<string, unknown> = {};
+        if (typeof r.channel_category === "string") metrics.channel_category = r.channel_category;
+        if (typeof r.video_id === "string") metrics.video_id = r.video_id;
+        items.push({
+          source: String(r.source),
+          url: String(r.url ?? ""),
+          title: (r.title as string | null) ?? null,
+          author: (r.author as string | null) ?? null,
+          author_handle: (r.author_handle as string | null) ?? null,
+          published_at: String(r.published_at),
+          account_relation: (r.account_relation as IndexMention["account_relation"]) ?? "third_party",
+          tone: (r.tone as IndexMention["tone"]) ?? null,
+          tone_confidence: (r.tone_confidence as IndexMention["tone_confidence"]) ?? null,
+          target: (r.target as IndexMention["target"]) ?? null,
+          relevance: (r.relevance as IndexMention["relevance"]) ?? null,
+          classified_at: (r.classified_at as string | null) ?? null,
+          metrics,
+        });
+      }
+      if (rows.length < page) return { items, truncated: false };
+    }
+    return { items, truncated: true };
+  }
+
+  async listPollFirms(): Promise<PollFirm[] | null> {
+    const res = await this.db
+      .from("poll_firms")
+      .select("id,slug,name,website_url,x_handle,rss_url,methodology,frequency,notes,enabled")
+      .order("name");
+    if (res.error) {
+      if (isMissingRelation(res.error)) return null;
+      throw new Error(`Error leyendo encuestadoras: ${res.error.message}`);
+    }
+    return (res.data as PollFirm[]) ?? [];
+  }
+
+  async listPollWaves(): Promise<PollWave[] | null> {
+    const res = await this.db
+      .from("poll_waves")
+      .select(
+        "id,firm_id,scope,field_start,field_end,published_at,sample_size,margin_of_error,methodology,source_url,notes,created_at,poll_results(id,wave_id,candidate_id,subject_name,metric_type,value_pct)",
+      )
+      .order("field_end", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (res.error) {
+      if (isMissingRelation(res.error)) return null;
+      throw new Error(`Error leyendo olas de encuestas: ${res.error.message}`);
+    }
+    return ((res.data ?? []) as Record<string, unknown>[]).map((row) => {
+      const results = Array.isArray(row.poll_results) ? (row.poll_results as Record<string, unknown>[]) : [];
+      return {
+        id: String(row.id),
+        firm_id: String(row.firm_id),
+        scope: String(row.scope ?? "AR"),
+        field_start: String(row.field_start),
+        field_end: String(row.field_end),
+        published_at: (row.published_at as string | null) ?? null,
+        sample_size: row.sample_size == null ? null : Number(row.sample_size),
+        margin_of_error: row.margin_of_error == null ? null : Number(row.margin_of_error),
+        methodology: (row.methodology as string | null) ?? null,
+        source_url: (row.source_url as string | null) ?? null,
+        notes: (row.notes as string | null) ?? null,
+        created_at: String(row.created_at),
+        results: results.map((r) => ({
+          id: String(r.id),
+          wave_id: String(r.wave_id),
+          candidate_id: (r.candidate_id as string | null) ?? null,
+          subject_name: String(r.subject_name),
+          metric_type: r.metric_type as PollWave["results"][number]["metric_type"],
+          value_pct: Number(r.value_pct),
+        })),
+      };
+    });
+  }
+
+  async savePollWave(input: PollWaveInput): Promise<string> {
+    const { results, ...wave } = input;
+    const res = await this.db.rpc("save_poll_wave", { p_wave: wave, p_results: results });
+    if (res.error) {
+      if (isMissingRelation(res.error) || res.error.code === "PGRST202" || res.error.code === "42883") {
+        throw new Error("Todavía no se aplicó la migración de Pulso Index (deploy/pulso_index.sql)");
+      }
+      if (res.error.code === "23505") throw new Error("Esa ola ya está cargada (misma firma, alcance y fechas de campo).");
+      throw new Error(`No se pudo guardar la ola: ${res.error.message}`);
+    }
+    return String(res.data);
+  }
+
+  async deletePollWave(id: string): Promise<void> {
+    const res = await this.db.from("poll_waves").delete().eq("id", id).select("id");
+    if (res.error) {
+      if (isMissingRelation(res.error)) throw new Error("Todavía no se aplicó la migración de Pulso Index (deploy/pulso_index.sql)");
+      throw new Error(`No se pudo borrar la ola: ${res.error.message}`);
+    }
+    if (!res.data?.length) throw new Error("No se encontró la ola (o no tenés permiso).");
   }
 
   async listCrisisAlerts(candidateId: string) {

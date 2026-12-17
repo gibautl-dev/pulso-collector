@@ -5,6 +5,8 @@ import type { CandidateCountry, CollectionMode, CreatedCandidate } from "@/lib/t
 import type { AiAnswer, Candidate, CandidateRival, CandidateSource, CrisisAlert, CrisisBrief, CrisisStatus, Mention, MetaAd, MetaAdsSettings, GoogleAd, GoogleAdsSettings, WikipediaPageview, WikipediaPageviewSettings, PendingCandidate, PendingCandidateSource, RecordedDailyCost, RivalLevel, RivalSuggestionRun, SourceRun, SuspiciousAccount, SuspiciousFilters, SuspiciousStatus, Topic, CustomTopic, CustomTopicSummary, CustomTopicSummaryStatus, DailyBrief, InconsistencyAlert, InconsistencyScan, ResponseSimulation, ResponseSimulationFinish, AssistantQuestion, AssistantQuota, AssistantRunRecord } from "@/lib/types";
 import type { SimulatorLimits } from "@/lib/response-simulator";
 import type { SpendReport } from "@/lib/spend";
+import type { IndexMention } from "@/lib/pulso-index";
+import type { PollFirm, PollWave, PollWaveInput } from "@/lib/polls";
 
 export interface MentionPage {
   items: Mention[];
@@ -148,6 +150,15 @@ export interface PulsoRepo {
   finishAssistantQuestion(id: string, record: AssistantRunRecord): Promise<void>;
   /** Preguntas del usuario actual sobre el candidato (RLS: solo las propias), más recientes primero. */
   listAssistantQuestions(candidateId: string, limit: number): Promise<AssistantQuestion[]>;
+  /** Pulso Index (solo staff): menciones con las columnas mínimas desde `sinceIso`, paginadas. */
+  listPulsoIndexMentions(candidateId: string, sinceIso: string): Promise<{ items: IndexMention[]; truncated: boolean }>;
+  /** Encuestadoras. null = todavía no se aplicó deploy/pulso_index.sql. */
+  listPollFirms(): Promise<PollFirm[] | null>;
+  /** Olas con sus resultados, más recientes primero. null = falta la migración. */
+  listPollWaves(): Promise<PollWave[] | null>;
+  /** Alta (sin id) o corrección (con id) de una ola y sus resultados. Devuelve el id. */
+  savePollWave(input: PollWaveInput): Promise<string>;
+  deletePollWave(id: string): Promise<void>;
 }
 
 
