@@ -68,26 +68,26 @@ export function youtubeStats(m: Pick<Mention, "metrics">): YoutubeStats {
 }
 
 /** Categorías de canal curado que se muestran aparte de YouTube. */
-export const CHANNEL_CATEGORIES = ["streaming", "tv"] as const;
+export const CHANNEL_CATEGORIES = ["streaming", "tv", "radio"] as const;
 export type ChannelCategory = (typeof CHANNEL_CATEGORIES)[number];
 
 export function isChannelCategory(v: unknown): v is ChannelCategory {
   return typeof v === "string" && (CHANNEL_CATEGORIES as readonly string[]).includes(v);
 }
 
-/** Streaming o TV si el video (o el video del comentario) es de un canal curado. */
+/** Streaming, TV o Radio si el video (o el video del comentario) es de un canal curado. */
 export function youtubeChannelCategory(m: Pick<Mention, "source" | "metrics">): ChannelCategory | null {
   if (m.source !== "youtube") return null;
   const v = m.metrics?.channel_category;
   return isChannelCategory(v) ? v : null;
 }
 
-/** Fuente para agrupar: Streamings y TV salen de YouTube; el resto queda igual. */
+/** Fuente para agrupar: Streamings, TV y Radio salen de YouTube; el resto queda igual. */
 export function sourceBucket(m: Pick<Mention, "source" | "metrics">): string {
   return youtubeChannelCategory(m) ?? m.source;
 }
 
-/** Filtro de fuente: "streaming" y "tv" son subconjuntos de YouTube; "youtube" incluye todo YouTube. */
+/** Filtro de fuente: "streaming", "tv" y "radio" son subconjuntos de YouTube; "youtube" incluye todo YouTube. */
 export function matchesSourceFilter(m: Pick<Mention, "source" | "metrics">, source: string): boolean {
   if (isChannelCategory(source)) return youtubeChannelCategory(m) === source;
   return m.source === source;

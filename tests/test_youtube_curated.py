@@ -255,7 +255,7 @@ class ChannelRowsTests(unittest.TestCase):
     def test_validation(self):
         rows = ROWS + [
             {"channel_id": "nope", "name": "x", "category": "tv"},
-            {"channel_id": "UC" + "a" * 22, "name": "x", "category": "radio"},
+            {"channel_id": "UC" + "a" * 22, "name": "x", "category": "podcast"},
             {"channel_id": "UC" + "b" * 22, "name": "Sin uploads", "category": "other"},
             {"channel_id": "UC" + "c" * 22, "name": "Apagado", "category": "tv", "enabled": False},
             None,
@@ -275,6 +275,56 @@ class DatabaseFallbackTests(unittest.TestCase):
         db.connection = Conn()
         self.assertEqual(db.youtube_channels(), [])
 
+
+MITRE = "UCYvINPByAdCcpA0sWrF3I_w"
+
+
+class RadioCategoryTests(unittest.IsolatedAsyncioTestCase):
+    ROWS = ROWS + [
+        {"channel_id": MITRE, "name": "Radio Mitre", "category": "radio",
+         "uploads_playlist_id": "UU" + MITRE[2:], "country": "AR", "enabled": True},
+    ]
+
+    async def test_radio_channel_is_read_and_tagged_on_video_and_comments(self):
+        cand = santilli()
+        api = Api(
+            search=[search_item("mitreSearch", "Santilli en Radio Mitre", MITRE, "Radio Mitre")],
+            uploads={"UU" + MITRE[2:]: [
+                upload("mitreHit", "La entrevista a Diego Santilli en Lo que queda del día", "2026-12-16T23:47:00Z"),
+                upload("mitreMiss", "El pronóstico del tiempo", "2026-12-16T20:00:00Z"),
+            ]},
+            videos=[
+                video("mitreSearch", "Santilli en Radio Mitre", MITRE, "Radio Mitre"),
+                video("mitreHit", "La entrevista a Diego Santilli en Lo que queda del día", MITRE, "Radio Mitre", views=8000),
+                video("mitreMiss", "El pronóstico del tiempo", MITRE, "Radio Mitre"),
+            ],
+            comments={"mitreSearch": [comment("rc1", "Santilli estuvo claro")]},
+        )
+        result = await run(api, cand, config(cand.id), channels=self.ROWS)
+        by_id = {m.source_item_id: m for m in result.mentions}
+        self.assertEqual(set(by_id), {"mitreSearch", "mitreHit", "rc1"})
+        for key in ("mitreSearch", "mitreHit", "rc1"):
+            self.assertEqual(by_id[key].metrics["channel_category"], "radio")
+        self.assertEqual(api.count("playlistItems"), 3)
+        self.assertEqual(result.errors, [])
+
+    def test_radio_is_a_valid_curated_category(self):
+        out = curated_channels(self.ROWS + [
+            {"channel_id": "UC" + "z" * 22, "name": "x", "category": "podcast"},
+        ])
+        self.assertEqual([c.category for c in out], ["streaming", "tv", "radio"])
+        self.assertEqual(channel_categories(out)[MITRE], "radio")
+
+    def test_default_limit_covers_all_active_channels(self):
+        from pulso.sources.youtube import DEFAULT_MAX_CURATED_CHANNELS
+        cand = santilli()
+        rows = [
+            {"channel_id": "UC" + f"{i:022d}", "name": f"c{i}", "category": "radio", "country": "AR", "enabled": True}
+            for i in range(24)
+        ]
+        source = YouTubeSource(Settings("unused", youtube_api_key="k"), curated_channels(rows))
+        self.assertGreaterEqual(DEFAULT_MAX_CURATED_CHANNELS, 24)
+        self.assertEqual(len(source._curated_for(cand, config(cand.id))), 24)
 
 if __name__ == "__main__":
     unittest.main()

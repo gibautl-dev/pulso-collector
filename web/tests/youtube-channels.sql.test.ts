@@ -109,6 +109,6 @@ describe("youtube_channels.sql", () => {
 
   it("rechaza IDs y categorías inválidas", async () => {
     await expect(db.exec("insert into youtube_channels (channel_id,name,category) values ('nope','x','tv')")).rejects.toThrow();
-    await expect(db.exec("insert into youtube_channels (channel_id,name,category) values ('UC" + "b".repeat(22) + "','x','radio')")).rejects.toThrow();
+    await expect(db.exec("insert into youtube_channels (channel_id,name,category) values ('UC" + "b".repeat(22) + "','x','podcast')")).rejects.toThrow();
   });
 });

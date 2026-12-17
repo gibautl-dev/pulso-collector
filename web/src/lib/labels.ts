@@ -1,3 +1,4 @@
+import { CHANNEL_CATEGORIES } from "./youtube";
 import type { Relevance, RunStatus, SuspiciousPlatform, SuspiciousStatus, Target, Tone } from "./types";
 
 export const TONES: Tone[] = [
@@ -65,6 +66,7 @@ const SOURCE_LABELS: Record<string, string> = {
   youtube: "YouTube",
   streaming: "Streamings",
   tv: "TV",
+  radio: "Radio",
   gdelt: "GDELT",
   x: "X",
   facebook: "Facebook",
@@ -86,6 +88,7 @@ export const SOURCE_BADGE: Record<string, string> = {
   youtube: "bg-red-50 text-red-800 ring-red-600/20",
   streaming: "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-600/20",
   tv: "bg-orange-50 text-orange-800 ring-orange-600/20",
+  radio: "bg-lime-50 text-lime-800 ring-lime-600/20",
   gdelt: "bg-cyan-50 text-cyan-800 ring-cyan-600/20",
   x: "bg-zinc-900 text-white ring-zinc-900",
 };
@@ -99,6 +102,7 @@ export const SOURCE_BAR: Record<string, string> = {
   youtube: "bg-red-500",
   streaming: "bg-fuchsia-500",
   tv: "bg-orange-500",
+  radio: "bg-lime-500",
   gdelt: "bg-cyan-500",
   x: "bg-zinc-800",
 };
@@ -108,10 +112,10 @@ export const SOURCE_BAR_DEFAULT = "bg-slate-400";
 export const PRIMARY_SOURCES = ["google_news", "rss_media", "youtube", "x"] as const;
 
 /** Badge corto de la categoría del canal, junto al nombre del canal. */
-export const CHANNEL_CATEGORY_LABEL = { streaming: "Streaming", tv: "TV" } as const;
+export const CHANNEL_CATEGORY_LABEL = { streaming: "Streaming", tv: "TV", radio: "Radio" } as const;
 
 /**
- * Opciones del filtro de fuente. Streamings y TV aparecen justo después de
+ * Opciones del filtro de fuente. Streamings, TV y Radio aparecen justo después de
  * YouTube, solo si YouTube está activo para el candidato.
  */
 export function sourceFilterOptions(enabledSources: readonly string[]): string[] {
@@ -120,7 +124,7 @@ export function sourceFilterOptions(enabledSources: readonly string[]): string[]
   const out: string[] = [];
   for (const s of base) {
     out.push(s);
-    if (s === "youtube") out.push("streaming", "tv");
+    if (s === "youtube") out.push(...CHANNEL_CATEGORIES);
   }
   return out;
 }
