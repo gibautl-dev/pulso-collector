@@ -27,9 +27,9 @@ MAX_RESULTS = 50
 
 MAX_DESCRIPTION = 2000
 DEFAULT_MAX_CURATED_CHANNELS = 40
-CHANNEL_CATEGORIES = frozenset({"streaming", "tv", "radio", "other"})
+CHANNEL_CATEGORIES = frozenset({"streaming", "tv", "radio", "diario", "other"})
 # Solo estas se muestran como categoría; "other" queda como YouTube común.
-CATEGORIZED = frozenset({"streaming", "tv", "radio"})
+CATEGORIZED = frozenset({"streaming", "tv", "radio", "diario"})
 _CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 _UPLOADS_ID_RE = re.compile(r"^UU[A-Za-z0-9_-]{22}$")
 

@@ -8,12 +8,13 @@ const HINT: Record<ChannelCategorySummary["category"], string> = {
   streaming: "Canales de streaming en YouTube.",
   tv: "Programas y recortes de canales de TV en YouTube.",
   radio: "Programas y recortes de radios en YouTube.",
+  diario: "Videos y recortes de diarios en YouTube.",
 };
 
-/** Bloques de Streamings, TV y Radio del tablero. Solo se muestran las categorías con menciones. */
+/** Bloques de Streamings, TV, Radio y Diarios del tablero. Solo se muestran las categorías con menciones. */
 export function ChannelCategoryCards({ slug, items }: { slug: string; items: ChannelCategorySummary[] }) {
   return (
-    <div className={`grid gap-6 ${items.length > 1 ? (items.length > 2 ? "lg:grid-cols-3" : "lg:grid-cols-2") : ""}`}>
+    <div className={`grid gap-6 ${items.length > 2 ? "lg:grid-cols-2 xl:grid-cols-4" : items.length > 1 ? "lg:grid-cols-2" : ""}`}>
       {items.map((c) => (
         <section
           key={c.category}
