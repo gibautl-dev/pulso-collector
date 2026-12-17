@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card, RelevanceBadge, SourceBadge, ToneBadge } from "@/components/ui";
-import { cleanTitle } from "@/components/mention-row";
+import { ChannelCategoryBadge, cleanTitle } from "@/components/mention-row";
 import { loadCandidate } from "@/lib/context";
 import { sourceLabel, TARGET_LABEL } from "@/lib/labels";
 import { clockFor, formatDateTime } from "@/lib/time";
@@ -62,6 +62,7 @@ export default async function MentionDetail({ params }: PageProps<"/c/[slug]/men
               <ToneBadge tone={m.tone} />
               <RelevanceBadge relevance={m.relevance} />
               <SourceBadge source={m.source} />
+              <ChannelCategoryBadge m={m} />
               {isYt && (
                 <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${ytComment ? "bg-slate-100 text-slate-600" : "bg-red-50 text-red-800"}`}>
                   {ytComment ? "Comentario" : "Video"}

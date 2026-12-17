@@ -155,7 +155,9 @@ export class SupabaseRepo implements PulsoRepo {
     else if (f.tone) q = q.eq("tone", f.tone);
     if (f.target) q = q.eq("target", f.target);
     if (f.topic) q = q.eq("topic_id", f.topic);
-    if (f.source) q = q.eq("source", f.source);
+    if (f.source === "streaming" || f.source === "tv") {
+      q = q.eq("source", "youtube").eq("metrics->>channel_category", f.source);
+    } else if (f.source) q = q.eq("source", f.source);
     if (f.relevance) q = q.eq("relevance", f.relevance);
     const { gte, lt } = dateBounds(f);
     if (gte) q = q.gte("published_at", gte);

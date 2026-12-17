@@ -1,6 +1,9 @@
 """Adaptador de YouTube Data API v3. La clave y la cuota quedan solo en el servidor."""
 from __future__ import annotations
 
+import html
+import re
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -21,6 +24,68 @@ DEFAULT_MAX_UNITS = 3000
 DEFAULT_COMMENT_VIDEOS = 5
 DEFAULT_COMMENTS_PER_VIDEO = 20
 MAX_RESULTS = 50
+
+MAX_DESCRIPTION = 2000
+DEFAULT_MAX_CURATED_CHANNELS = 40
+CHANNEL_CATEGORIES = frozenset({"streaming", "tv", "other"})
+# Solo estas dos se muestran como categoría; "other" queda como YouTube común.
+CATEGORIZED = frozenset({"streaming", "tv"})
+_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
+_UPLOADS_ID_RE = re.compile(r"^UU[A-Za-z0-9_-]{22}$")
+
+
+@dataclass(frozen=True)
+class CuratedChannel:
+    channel_id: str
+    name: str
+    category: str
+    uploads_playlist_id: str
+    country: str = "AR"
+
+
+@dataclass
+class YouTubeCache:
+    """Subidas y videos ya pedidos en este proceso: no se vuelven a cobrar unidades."""
+    uploads: dict = field(default_factory=dict)
+    videos: dict = field(default_factory=dict)
+
+
+def curated_channels(rows) -> list[CuratedChannel]:
+    """Valida filas de public.youtube_channels. Lo inválido se descarta en silencio."""
+    out = []
+    for row in rows or ():
+        try:
+            channel_id = str(row.get("channel_id") or "").strip()
+            category = str(row.get("category") or "").strip()
+            uploads = str(row.get("uploads_playlist_id") or "").strip()
+            if not _CHANNEL_ID_RE.match(channel_id) or category not in CHANNEL_CATEGORIES:
+                continue
+            if row.get("enabled") is False:
+                continue
+            if not _UPLOADS_ID_RE.match(uploads):
+                uploads = "UU" + channel_id[2:]
+            out.append(CuratedChannel(
+                channel_id=channel_id,
+                name=str(row.get("name") or channel_id),
+                category=category,
+                uploads_playlist_id=uploads,
+                country=str(row.get("country") or "AR").upper(),
+            ))
+        except AttributeError:
+            continue
+    return out
+
+
+def channel_categories(channels) -> dict[str, str]:
+    return {c.channel_id: c.category for c in channels or () if c.category in CATEGORIZED}
+
+
+def video_match_text(title: str, description: str, tags=None) -> str:
+    parts = [html.unescape(title or ""), html.unescape(description or "")]
+    if isinstance(tags, list):
+        parts.extend(t for t in tags if isinstance(t, str))
+    return " ".join(parts)
+
 
 
 class QuotaExceeded(Exception):
@@ -93,8 +158,19 @@ def _parse_published(value: str) -> datetime:
 
 
 class YouTubeSource(Source):
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, channels: list[CuratedChannel] | None = None,
+                 cache: YouTubeCache | None = None):
         self.settings = settings
+        self.channels = list(channels or [])
+        self.cache = cache if cache is not None else YouTubeCache()
+
+    def _curated_for(self, candidate: Candidate, config: SourceConfig) -> list[CuratedChannel]:
+        settings = config.settings or {}
+        if not _bool_setting(settings, "curated_channels", True):
+            return []
+        limit = _int_setting(settings, "max_curated_channels", DEFAULT_MAX_CURATED_CHANNELS, low=0, high=200)
+        country = (candidate.country or "AR").upper()
+        return [c for c in self.channels if c.country == country][:limit]
 
     async def fetch(self, candidate: Candidate, since: datetime, config: SourceConfig) -> FetchResult:
         result = FetchResult(feeds_total=1, cursor=dict(config.cursor), soft_failure=False)
@@ -173,11 +249,51 @@ class YouTubeSource(Source):
 
     async def _collect(self, client, candidate, since, config, result, cursor, quota, now):
         max_searches, max_units, collect_comments, max_comment_videos, max_comments = self._caps(config)
-        if not self._can_spend(quota, SEARCH_COST, 1, max_searches, max_units):
+        curated = self._curated_for(candidate, config)
+        categories = channel_categories(self.channels)
+        mentions: list[Mention] = []
+        seen: set[str] = set()
+        filtered = 0
+
+        if self._can_spend(quota, SEARCH_COST, 1, max_searches, max_units):
+            filtered += await self._search(
+                client, candidate, since, config, result, cursor, quota, now,
+                max_searches, max_units, categories, mentions, seen,
+            )
+        else:
             result.errors.append("daily_quota_cap")
             result.soft_failure = True
-            return
+            if not curated:
+                return
 
+        if curated:
+            filtered += await self._curated(
+                client, candidate, since, config, result, cursor, quota,
+                max_searches, max_units, curated, mentions, seen,
+            )
+
+        cursor["last_run"] = {
+            "videos_kept": len(mentions),
+            "videos_filtered": filtered,
+            "curated_channels": len(curated),
+        }
+
+        if collect_comments and max_comment_videos and mentions:
+            ranked = sorted(mentions, key=lambda m: int((m.metrics or {}).get("view_count") or 0), reverse=True)
+            for video in ranked[:max_comment_videos]:
+                comments = await self._comments(
+                    client, video, candidate, since, config, quota,
+                    max_searches, max_units, max_comments, result, cursor,
+                )
+                mentions.extend(comments)
+
+        result.mentions = mentions
+        cursor["quota"] = quota
+        result.cursor = cursor
+
+    async def _search(self, client, candidate, since, config, result, cursor, quota, now,
+                      max_searches, max_units, categories, mentions, seen) -> int:
+        """Búsqueda global. Devuelve cuántos videos se descartaron por no nombrar al candidato."""
         published_after = cursor.get("published_after") or (now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
         data = await self._request(client, "search", {
             "part": "snippet",
@@ -198,8 +314,8 @@ class YouTubeSource(Source):
         video_ids = [item["id"]["videoId"] for item in items]
         stats = await self._video_stats(client, video_ids, quota, max_searches, max_units, result, cursor)
 
-        mentions = []
         latest = None
+        filtered = 0
         for item in items:
             video_id = item["id"]["videoId"]
             snippet = item.get("snippet") or {}
@@ -211,79 +327,191 @@ class YouTubeSource(Source):
             if published < since:
                 continue
             latest = published if latest is None or published > latest else latest
+            if video_id in seen:
+                continue
             info = stats.get(video_id) or {}
+            title = snippet.get("title") or ""
+            description = info.get("description") or snippet.get("description") or ""
+            # search.list también encuentra videos solo por el nombre del canal
+            # ("The Santilli Report"). Se exige la keyword en título, descripción o tags.
+            if not matches(video_match_text(title, description, info.get("tags")), candidate):
+                filtered += 1
+                continue
             channel_id = snippet.get("channelId") or info.get("channel_id")
             channel_title = snippet.get("channelTitle") or info.get("channel_title")
-            mentions.append(Mention(
-                candidate_id=candidate.id,
-                source=SourceName.YOUTUBE,
-                source_item_id=video_id,
-                url=video_url(video_id),
-                title=snippet.get("title") or "",
-                content=snippet.get("description") or "",
-                author=channel_title or None,
-                author_handle=channel_id or None,
-                outlet=channel_title or "YouTube",
-                published_at=published,
-                metrics={k: v for k, v in {
-                    "view_count": info.get("view_count"),
-                    "like_count": info.get("like_count"),
-                    "comment_count": info.get("comment_count"),
-                }.items() if v is not None},
-                lang=info.get("lang"),
-                account_relation=_channel_relation(channel_id, candidate, config),
+            mentions.append(self._video_mention(
+                candidate, config, video_id, title, snippet.get("description") or "",
+                published, info, channel_id, channel_title, categories.get(channel_id or ""),
             ))
+            seen.add(video_id)
 
         if latest:
             cursor["published_after"] = latest.strftime("%Y-%m-%dT%H:%M:%SZ")
         result.cursor = cursor
+        return filtered
 
-        if collect_comments and max_comment_videos and mentions:
-            ranked = sorted(mentions, key=lambda m: int((m.metrics or {}).get("view_count") or 0), reverse=True)
-            for video in ranked[:max_comment_videos]:
-                comments = await self._comments(
-                    client, video, candidate, since, config, quota,
-                    max_searches, max_units, max_comments, result, cursor,
-                )
-                mentions.extend(comments)
-
-        result.mentions = mentions
-        cursor["quota"] = quota
+    async def _curated(self, client, candidate, since, config, result, cursor, quota,
+                       max_searches, max_units, curated, mentions, seen) -> int:
+        """Subidas recientes de canales curados (playlistItems.list + videos.list, 1 unidad c/u).
+        No usa search.list ni el RSS de YouTube."""
+        state = {k: v for k, v in dict(cursor.get("curated") or {}).items()
+                 if any(ch.channel_id == k for ch in curated)}
+        pending: list[str] = []
+        meta: dict[str, tuple[CuratedChannel, datetime, dict]] = {}
+        ok = 0
+        for channel in curated:
+            if not self._can_spend(quota, LIST_COST, 0, max_searches, max_units):
+                result.errors.append("daily_quota_cap")
+                result.soft_failure = True
+                break
+            try:
+                items = await self._uploads(client, channel, quota, cursor)
+            except QuotaExceeded:
+                raise
+            except Exception as exc:
+                result.errors.append(f"playlistItems:{type(exc).__name__}")
+                continue
+            ok += 1
+            floor = since
+            last_seen = None
+            if state.get(channel.channel_id):
+                try:
+                    last_seen = _parse_published(str(state[channel.channel_id]))
+                except (ValueError, TypeError):
+                    last_seen = None
+            newest = last_seen
+            for item in items:
+                details = item.get("contentDetails") or {}
+                snippet = item.get("snippet") or {}
+                video_id = details.get("videoId") or (snippet.get("resourceId") or {}).get("videoId")
+                raw = details.get("videoPublishedAt")
+                if not video_id or not raw:
+                    # Privados, borrados o en vivo programado sin publicar.
+                    continue
+                try:
+                    published = _parse_published(raw)
+                except (ValueError, TypeError):
+                    result.skipped_entries += 1
+                    continue
+                if published < floor or (last_seen and published <= last_seen):
+                    continue
+                newest = published if newest is None or published > newest else newest
+                if video_id in seen or video_id in meta:
+                    continue
+                pending.append(video_id)
+                meta[video_id] = (channel, published, snippet)
+            if newest:
+                state[channel.channel_id] = newest.strftime("%Y-%m-%dT%H:%M:%SZ")
+        cursor["curated"] = state
         result.cursor = cursor
+        if ok:
+            result.feeds_ok = max(result.feeds_ok, 1)
+        if not pending:
+            return 0
+
+        stats = await self._video_stats(client, pending, quota, max_searches, max_units, result, cursor)
+        filtered = 0
+        for video_id in pending:
+            channel, published, snippet = meta[video_id]
+            info = stats.get(video_id) or {}
+            title = info.get("title") or snippet.get("title") or ""
+            description = info.get("description") or snippet.get("description") or ""
+            if not matches(video_match_text(title, description, info.get("tags")), candidate):
+                filtered += 1
+                continue
+            mentions.append(self._video_mention(
+                candidate, config, video_id, title, description[:MAX_DESCRIPTION],
+                published, info, channel.channel_id, info.get("channel_title") or channel.name,
+                channel.category if channel.category in CATEGORIZED else None,
+            ))
+            seen.add(video_id)
+        return filtered
+
+    async def _uploads(self, client, channel: "CuratedChannel", quota, cursor) -> list[dict]:
+        playlist = channel.uploads_playlist_id
+        cached = self.cache.uploads.get(playlist)
+        if cached is not None:
+            return cached
+        data = await self._request(client, "playlistItems", {
+            "part": "snippet,contentDetails",
+            "playlistId": playlist,
+            "maxResults": MAX_RESULTS,
+        })
+        self._spend(quota, units=LIST_COST)
+        cursor["quota"] = quota
+        items = list(data.get("items") or [])
+        self.cache.uploads[playlist] = items
+        return items
+
+    def _video_mention(self, candidate, config, video_id, title, content, published, info,
+                       channel_id, channel_title, category) -> Mention:
+        metrics = {k: v for k, v in {
+            "view_count": info.get("view_count"),
+            "like_count": info.get("like_count"),
+            "comment_count": info.get("comment_count"),
+            "channel_category": category,
+        }.items() if v is not None}
+        return Mention(
+            candidate_id=candidate.id,
+            source=SourceName.YOUTUBE,
+            source_item_id=video_id,
+            url=video_url(video_id),
+            title=title,
+            content=content,
+            author=channel_title or None,
+            author_handle=channel_id or None,
+            outlet=channel_title or "YouTube",
+            published_at=published,
+            metrics=metrics,
+            lang=info.get("lang"),
+            account_relation=_channel_relation(channel_id, candidate, config),
+        )
 
     async def _video_stats(self, client, video_ids, quota, max_searches, max_units, result, cursor):
         stats = {}
-        if not video_ids:
-            return stats
-        if not self._can_spend(quota, LIST_COST, 0, max_searches, max_units):
-            result.errors.append("daily_quota_cap")
-            return stats
-        try:
-            data = await self._request(client, "videos", {
-                "part": "statistics,snippet",
-                "id": ",".join(video_ids[:MAX_RESULTS]),
-            })
-        except QuotaExceeded:
-            raise
-        except Exception as exc:
-            result.errors.append(f"videos_list:{type(exc).__name__}")
-            return stats
-        self._spend(quota, units=LIST_COST)
-        cursor["quota"] = quota
-        for item in data.get("items") or []:
-            video_id = item.get("id")
-            if not video_id:
-                continue
-            statistics = item.get("statistics") or {}
-            snippet = item.get("snippet") or {}
-            stats[video_id] = {
-                "view_count": _as_int(statistics.get("viewCount")),
-                "like_count": _as_int(statistics.get("likeCount")),
-                "comment_count": _as_int(statistics.get("commentCount")),
-                "channel_id": snippet.get("channelId"),
-                "channel_title": snippet.get("channelTitle"),
-                "lang": snippet.get("defaultAudioLanguage") or snippet.get("defaultLanguage"),
-            }
+        missing = []
+        for video_id in video_ids:
+            if video_id in self.cache.videos:
+                stats[video_id] = self.cache.videos[video_id]
+            elif video_id not in missing:
+                missing.append(video_id)
+        for start in range(0, len(missing), MAX_RESULTS):
+            chunk = missing[start:start + MAX_RESULTS]
+            if not self._can_spend(quota, LIST_COST, 0, max_searches, max_units):
+                result.errors.append("daily_quota_cap")
+                return stats
+            try:
+                data = await self._request(client, "videos", {
+                    "part": "statistics,snippet",
+                    "id": ",".join(chunk),
+                })
+            except QuotaExceeded:
+                raise
+            except Exception as exc:
+                result.errors.append(f"videos_list:{type(exc).__name__}")
+                return stats
+            self._spend(quota, units=LIST_COST)
+            cursor["quota"] = quota
+            for item in data.get("items") or []:
+                video_id = item.get("id")
+                if not video_id:
+                    continue
+                statistics = item.get("statistics") or {}
+                snippet = item.get("snippet") or {}
+                tags = snippet.get("tags")
+                info = {
+                    "view_count": _as_int(statistics.get("viewCount")),
+                    "like_count": _as_int(statistics.get("likeCount")),
+                    "comment_count": _as_int(statistics.get("commentCount")),
+                    "channel_id": snippet.get("channelId"),
+                    "channel_title": snippet.get("channelTitle"),
+                    "title": snippet.get("title"),
+                    "description": snippet.get("description"),
+                    "tags": [t for t in tags if isinstance(t, str)] if isinstance(tags, list) else [],
+                    "lang": snippet.get("defaultAudioLanguage") or snippet.get("defaultLanguage"),
+                }
+                stats[video_id] = info
+                self.cache.videos[video_id] = info
         return stats
 
     async def _comments(self, client, video, candidate, since, config, quota,
@@ -347,6 +575,7 @@ class YouTubeSource(Source):
                     "like_count": _as_int(snippet.get("likeCount")),
                     "reply_count": _as_int((item.get("snippet") or {}).get("totalReplyCount")),
                     "video_id": video.source_item_id,
+                    "channel_category": (video.metrics or {}).get("channel_category"),
                 }.items() if v is not None},
                 account_relation=_channel_relation(channel_id, candidate, config),
             ))

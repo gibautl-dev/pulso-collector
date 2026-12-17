@@ -1,6 +1,7 @@
 import { NEGATIVE_TONES, RELEVANCE, TONES } from "./labels";
 import type { Mention, Relevance, Target, Tone } from "./types";
 import { startOfDay, TZ } from "./time";
+import { matchesSourceFilter } from "./youtube";
 
 export const PAGE_SIZE = 25;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,7 +99,7 @@ export function applyFilters(mentions: Mention[], f: MentionFilters): Mention[] 
       } else if (f.tone && m.tone !== f.tone) return false;
       if (f.target && m.target !== f.target) return false;
       if (f.topic && m.topic_id !== f.topic) return false;
-      if (f.source && m.source !== f.source) return false;
+      if (f.source && !matchesSourceFilter(m, f.source)) return false;
       if (f.relevance && m.relevance !== f.relevance) return false;
       if (gte && new Date(m.published_at) < new Date(gte)) return false;
       if (lt && new Date(m.published_at) >= new Date(lt)) return false;

@@ -1,7 +1,7 @@
 import { NEGATIVE_TONES, TONES } from "./labels";
 import type { Mention, Relevance, Tone, Topic } from "./types";
 import { dayKey } from "./time";
-import { isYoutubeComment, metricNumber } from "./youtube";
+import { CHANNEL_CATEGORIES, type ChannelCategory, isYoutubeComment, metricNumber, sourceBucket, youtubeChannelCategory } from "./youtube";
 
 export type ToneBucket = "positivo" | "neutral" | "negativo" | "pendiente";
 
@@ -31,11 +31,21 @@ export interface DashboardData {
   volume: DayVolume[];
   topTopics: { topicId: string | null; label: string; count: number; negative: number }[];
   topOutlets: { outlet: string; count: number; negative: number }[];
-  /** Desglose por fuente de recolección (incluye YouTube). */
+  /** Desglose por fuente. YouTube se parte en Streamings, TV y el resto de YouTube. */
   bySource: { source: string; count: number; negative: number }[];
+  /** Streamings y TV con menciones en el período (videos y comentarios), con sus videos más vistos. */
+  channelCategories: ChannelCategorySummary[];
   /** Videos de YouTube del período, ordenados por vistas. */
   topYoutubeVideos: { mention: Mention; views: number }[];
   highlights: Mention[];
+}
+
+export interface ChannelCategorySummary {
+  category: ChannelCategory;
+  count: number;
+  negative: number;
+  channels: number;
+  topVideos: { mention: Mention; views: number }[];
 }
 
 export function bucketFor(m: Pick<Mention, "tone" | "target">): ToneBucket {
@@ -84,6 +94,7 @@ export function computeDashboard(
   const outletMap = new Map<string, { outlet: string; count: number; negative: number }>();
   const sourceMap = new Map<string, { source: string; count: number; negative: number }>();
   const youtubeVideos: { mention: Mention; views: number }[] = [];
+  const categoryMap = new Map<ChannelCategory, { count: number; negative: number; channels: Set<string>; videos: { mention: Mention; views: number }[] }>();
 
   let last24h = 0;
   let aboutCandidate = 0;
@@ -130,10 +141,23 @@ export function computeDashboard(
     if (b === "negativo") o.negative++;
     outletMap.set(outlet, o);
 
-    const s = sourceMap.get(m.source) ?? { source: m.source, count: 0, negative: 0 };
+    const bucket = sourceBucket(m);
+    const s = sourceMap.get(bucket) ?? { source: bucket, count: 0, negative: 0 };
     s.count++;
     if (b === "negativo") s.negative++;
-    sourceMap.set(m.source, s);
+    sourceMap.set(bucket, s);
+
+    const category = youtubeChannelCategory(m);
+    if (category) {
+      const c = categoryMap.get(category) ?? { count: 0, negative: 0, channels: new Set<string>(), videos: [] };
+      c.count++;
+      if (b === "negativo") c.negative++;
+      if (!isYoutubeComment(m)) {
+        c.channels.add((m.outlet ?? m.author ?? "").trim() || "YouTube");
+        c.videos.push({ mention: m, views: metricNumber(m.metrics, "view_count") ?? 0 });
+      }
+      categoryMap.set(category, c);
+    }
 
     if (m.source === "youtube" && !isYoutubeComment(m)) {
       const views = metricNumber(m.metrics, "view_count") ?? 0;
@@ -171,6 +195,18 @@ export function computeDashboard(
     topTopics: [...topicMap.values()].sort((a, b) => b.count - a.count).slice(0, 8),
     topOutlets: [...outletMap.values()].sort((a, b) => b.count - a.count).slice(0, 8),
     bySource: [...sourceMap.values()].sort((a, b) => b.count - a.count),
+    channelCategories: CHANNEL_CATEGORIES.filter((c) => (categoryMap.get(c)?.count ?? 0) > 0).map((category) => {
+      const c = categoryMap.get(category)!;
+      return {
+        category,
+        count: c.count,
+        negative: c.negative,
+        channels: c.channels.size,
+        topVideos: c.videos
+          .sort((a, b) => b.views - a.views || b.mention.published_at.localeCompare(a.mention.published_at))
+          .slice(0, 3),
+      };
+    }),
     topYoutubeVideos: youtubeVideos.sort((a, b) => b.views - a.views || b.mention.published_at.localeCompare(a.mention.published_at)).slice(0, 5),
     highlights,
   };
