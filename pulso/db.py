@@ -20,6 +20,14 @@ class Database:
         rows = self.connection.execute('''select candidate_id,source,enabled,interval_seconds,settings,cursor,next_run_at
             from public.candidate_sources where candidate_id=%s order by source''',(candidate_id,)).fetchall()
         return [SourceConfig.model_validate(r) for r in rows]
+    def youtube_channels(self):
+        """Canales curados activos. Si la tabla no existe todavía o falta el permiso,
+        devuelve [] y YouTube sigue solo con la búsqueda global."""
+        try:
+            return self.connection.execute('''select channel_id,name,category,uploads_playlist_id,country,enabled
+                from public.youtube_channels where enabled order by category,name''').fetchall()
+        except psycopg.Error:
+            return []
     def lock(self,candidate_id):
         return self.connection.execute('select pg_try_advisory_lock(hashtextextended(%s,0)) as locked',
                                        (str(candidate_id),)).fetchone()['locked']

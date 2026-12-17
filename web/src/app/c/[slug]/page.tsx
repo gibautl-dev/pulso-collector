@@ -10,6 +10,7 @@ import { SOURCE_BAR, SOURCE_BAR_DEFAULT, sourceLabel, TONE_BAR, TONE_LABEL } fro
 import { regionFor } from "@/lib/region";
 import { clockFor, formatDateTime } from "@/lib/time";
 import { formatCount, youtubeThumbnailUrl, youtubeVideoId } from "@/lib/youtube";
+import { ChannelCategoryCards } from "@/components/channel-category-cards";
 import { computeHomeCards } from "@/lib/home-summaries";
 import { SourceSummaryCards } from "@/components/source-summary-cards";
 import { computeTopicStats } from "@/lib/custom-topics";
@@ -248,7 +249,7 @@ export default async function Dashboard({ params, searchParams }: PageProps<"/c/
                   key={s.source}
                   label={
                     <Link href={`/c/${slug}/menciones?source=${s.source}`} className="hover:text-indigo-700">
-                      {sourceLabel(s.source)}
+                      {s.source === "youtube" && d.channelCategories.length > 0 ? "Otros de YouTube" : sourceLabel(s.source)}
                     </Link>
                   }
                   value={s.count}
@@ -297,6 +298,12 @@ export default async function Dashboard({ params, searchParams }: PageProps<"/c/
           )}
         </Card>
       </div>
+
+      {d.channelCategories.length > 0 ? (
+        <div className="mt-6" data-testid="tablero-streamings-tv">
+          <ChannelCategoryCards slug={slug} items={d.channelCategories} />
+        </div>
+      ) : null}
 
       {d.topYoutubeVideos.length > 0 ? (
         <div className="mt-6">

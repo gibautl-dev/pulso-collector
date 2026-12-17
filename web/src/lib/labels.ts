@@ -63,6 +63,8 @@ const SOURCE_LABELS: Record<string, string> = {
   rss_media: "Medios (RSS)",
   google_alerts: "Google Alerts",
   youtube: "YouTube",
+  streaming: "Streamings",
+  tv: "TV",
   gdelt: "GDELT",
   x: "X",
   facebook: "Facebook",
@@ -82,6 +84,8 @@ export const SOURCE_BADGE: Record<string, string> = {
   rss_media: "bg-amber-50 text-amber-800 ring-amber-600/20",
   google_alerts: "bg-teal-50 text-teal-800 ring-teal-600/20",
   youtube: "bg-red-50 text-red-800 ring-red-600/20",
+  streaming: "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-600/20",
+  tv: "bg-orange-50 text-orange-800 ring-orange-600/20",
   gdelt: "bg-cyan-50 text-cyan-800 ring-cyan-600/20",
   x: "bg-zinc-900 text-white ring-zinc-900",
 };
@@ -93,6 +97,8 @@ export const SOURCE_BAR: Record<string, string> = {
   rss_media: "bg-amber-500",
   google_alerts: "bg-teal-500",
   youtube: "bg-red-500",
+  streaming: "bg-fuchsia-500",
+  tv: "bg-orange-500",
   gdelt: "bg-cyan-500",
   x: "bg-zinc-800",
 };
@@ -100,6 +106,24 @@ export const SOURCE_BAR_DEFAULT = "bg-slate-400";
 
 /** Fuentes de producto que siempre aparecen en el filtro, aunque no estén habilitadas. */
 export const PRIMARY_SOURCES = ["google_news", "rss_media", "youtube", "x"] as const;
+
+/** Badge corto de la categoría del canal, junto al nombre del canal. */
+export const CHANNEL_CATEGORY_LABEL = { streaming: "Streaming", tv: "TV" } as const;
+
+/**
+ * Opciones del filtro de fuente. Streamings y TV aparecen justo después de
+ * YouTube, solo si YouTube está activo para el candidato.
+ */
+export function sourceFilterOptions(enabledSources: readonly string[]): string[] {
+  const base = Array.from(new Set<string>([...PRIMARY_SOURCES, ...enabledSources]));
+  if (!enabledSources.includes("youtube")) return base;
+  const out: string[] = [];
+  for (const s of base) {
+    out.push(s);
+    if (s === "youtube") out.push("streaming", "tv");
+  }
+  return out;
+}
 
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {

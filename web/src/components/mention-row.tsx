@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { RelevanceBadge, SourceBadge, ToneBadge } from "@/components/ui";
-import { TARGET_LABEL } from "@/lib/labels";
+import { CHANNEL_CATEGORY_LABEL, SOURCE_BADGE, TARGET_LABEL } from "@/lib/labels";
 import { clockFor, formatDateTime } from "@/lib/time";
 import { mentionHeadline } from "@/lib/mention-excerpt";
 import type { Mention } from "@/lib/types";
@@ -10,8 +10,22 @@ import {
   isYoutubeComment,
   youtubeStats,
   youtubeThumbnailUrl,
+  youtubeChannelCategory,
   youtubeVideoId,
 } from "@/lib/youtube";
+
+export function ChannelCategoryBadge({ m }: { m: Pick<Mention, "source" | "metrics"> }) {
+  const category = youtubeChannelCategory(m);
+  if (!category) return null;
+  return (
+    <span
+      data-testid="channel-category-badge"
+      className={"inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset " + SOURCE_BADGE[category]}
+    >
+      {CHANNEL_CATEGORY_LABEL[category]}
+    </span>
+  );
+}
 
 export function cleanTitle(m: Pick<Mention, "title" | "content" | "outlet">): string {
   return mentionHeadline(m);
@@ -39,6 +53,7 @@ function YoutubeMeta({ m }: { m: Mention }) {
   } else if (m.author || m.outlet) {
     parts.push(m.author ?? m.outlet!);
   }
+  const category = youtubeChannelCategory(m);
   if (!comment && stats.views != null) parts.push(`${formatCount(stats.views)} vistas`);
   if (stats.likes != null) parts.push(`${formatCount(stats.likes)} me gusta`);
   if (!comment && stats.comments != null) parts.push(`${formatCount(stats.comments)} comentarios`);
@@ -46,7 +61,10 @@ function YoutubeMeta({ m }: { m: Mention }) {
   return (
     <>
       {parts.map((p, i) => (
-        <span key={i}>{p}</span>
+        <span key={i} className="inline-flex items-center gap-1.5">
+          {p}
+          {i === 0 && category ? <ChannelCategoryBadge m={m} /> : null}
+        </span>
       ))}
     </>
   );

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { RelevanceBadge, ToneBadge } from "@/components/ui";
 import { cleanTitle } from "@/components/mention-row";
 import { sourceLabel } from "@/lib/labels";
+import { ChannelCategoryBadge } from "@/components/mention-row";
 import { type Clock, formatDateTime, relativeTime } from "@/lib/time";
 import type { Mention } from "@/lib/types";
 
@@ -74,6 +75,7 @@ export function MentionFeedItem({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span className="font-medium text-slate-700">{authorLine(m)}</span>
+            <ChannelCategoryBadge m={m} />
             <ToneBadge tone={m.tone} />
             {m.relevance === "alta" ? <RelevanceBadge relevance="alta" /> : null}
             <span className="ml-auto shrink-0 tabular-nums text-slate-400">{label}</span>

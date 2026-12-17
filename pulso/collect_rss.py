@@ -10,7 +10,7 @@ from .db import Database
 from .models import SourceName, SourceConfig, FetchResult
 from .sources.rss_media import RSSSource
 from .sources.google_alerts import GoogleAlertsSource
-from .sources.youtube import YouTubeSource
+from .sources.youtube import YouTubeCache, YouTubeSource, curated_channels
 from .sources.x import XSource
 from .sources.gdelt import GdeltSource, gdelt_slot_matches
 from pulso.collection import is_collection_paused
@@ -39,11 +39,15 @@ def due_for_run(config: SourceConfig, now, refresh=False, slug=None):
         return gdelt_slot_matches(slug or "", now)
     return True
 
-def adapter_for(source, settings):
+# Compartido dentro del proceso: si un mismo proceso corre varios candidatos,
+# las subidas de un canal curado se piden una sola vez.
+YOUTUBE_CACHE = YouTubeCache()
+
+def adapter_for(source, settings, youtube_channels=None):
     if source == SourceName.ALERTS:
         return GoogleAlertsSource(settings)
     if source == SourceName.YOUTUBE:
-        return YouTubeSource(settings)
+        return YouTubeSource(settings, curated_channels(youtube_channels), YOUTUBE_CACHE)
     if source == SourceName.X:
         return XSource(settings)
     if source == SourceName.GDELT:
@@ -77,7 +81,11 @@ async def collect(args):
             # Siempre se relee la ventana: no avanzar por la última fecha publicada,
             # ya que feeds pueden agregar noticias antiguas fuera de orden.
             effective = config.model_copy(update={'cursor':{}}) if args.refresh else config
-            adapter = adapter_for(SourceName(config.source),settings)
+            channels = None
+            if config.source == SourceName.YOUTUBE:
+                channels = db.youtube_channels()
+                log(source=config.source,curated_channels=len(channels))
+            adapter = adapter_for(SourceName(config.source),settings,channels)
             try:
                 result = await adapter.fetch(candidate,since,effective)
             except Exception as exc:
