@@ -4,6 +4,7 @@ import type { SpendReport } from "@/lib/spend";
 import { createClient } from "@/lib/supabase/server";
 import { NEGATIVE_TONES } from "@/lib/labels";
 import { dateBounds, type MentionFilters } from "@/lib/filters";
+import { isChannelCategory } from "@/lib/youtube";
 import type { AiAnswer, Candidate, CandidateRival, CandidateSource, CrisisAlert, CrisisBrief, CrisisStatus, Mention, MetaAd, MetaAdsSettings, GoogleAd, GoogleAdsSettings, WikipediaPageview, WikipediaPageviewSettings, PendingCandidate, PendingCandidateSource, RecordedDailyCost, RivalLevel, RivalSuggestion, RivalSuggestionOrigin, RivalSuggestionRun, SourceRun, SuspiciousAccount, SuspiciousFilters, SuspiciousStatus, Topic, CustomTopic, CustomTopicSummary, CustomTopicSummaryStatus, DailyBrief, InconsistencyAlert, InconsistencyScan, ResponseSimulation, ResponseSimulationFinish, AssistantQuestion, AssistantQuota, AssistantRunRecord } from "@/lib/types";
 import type { SimulatorLimits } from "@/lib/response-simulator";
 import { isRivalLevel } from "@/lib/types";
@@ -155,7 +156,7 @@ export class SupabaseRepo implements PulsoRepo {
     else if (f.tone) q = q.eq("tone", f.tone);
     if (f.target) q = q.eq("target", f.target);
     if (f.topic) q = q.eq("topic_id", f.topic);
-    if (f.source === "streaming" || f.source === "tv") {
+    if (isChannelCategory(f.source)) {
       q = q.eq("source", "youtube").eq("metrics->>channel_category", f.source);
     } else if (f.source) q = q.eq("source", f.source);
     if (f.relevance) q = q.eq("relevance", f.relevance);

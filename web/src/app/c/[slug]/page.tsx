@@ -300,7 +300,7 @@ export default async function Dashboard({ params, searchParams }: PageProps<"/c/
       </div>
 
       {d.channelCategories.length > 0 ? (
-        <div className="mt-6" data-testid="tablero-streamings-tv">
+        <div className="mt-6" data-testid="tablero-categorias-youtube">
           <ChannelCategoryCards slug={slug} items={d.channelCategories} />
         </div>
       ) : null}
