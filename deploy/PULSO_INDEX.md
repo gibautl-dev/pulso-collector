@@ -33,3 +33,40 @@ Todos los pesos son hipótesis (**EST**) a calibrar con backtesting; las fórmul
 1. SQL Editor de Supabase → pegar `deploy/pulso_index.sql` → Run.
 2. Verificar: `select count(*) from poll_firms;` → 11.
 3. Deploy de `pulso-web`. El colector (`pulso-rss`) no cambia.
+
+## Colector automático de encuestas (Fase 2, `pulso.polls`)
+
+Módulo `python -m pulso.polls` integrado al cron `pulso-rss` (apagado por defecto hasta activar `PULSO_POLLS_ENABLED=true`).
+
+### Fuentes honestas
+- **RSS oficiales verificados** (`robots.txt` habilitado): Zuban Córdoba (`zubancordoba.com/feed/`), Analogías (`analogiasconsultora.com/feed/`), CB Consultora (`cbconsultoraop.com/feed/`) y Management & Fit (`myfconsultora.com.ar/feed/`).
+- **Google News RSS** por las 11 encuestadoras habilitadas en `poll_firms`, resolviendo la URL final del editor.
+- **RSS de medios argentinos** (Clarín, La Nación, Infobae, Perfil, Ámbito, El Cronista, Página/12, El Destape), filtrados por firma y palabras clave de encuestas.
+- Respeta `robots.txt` y `Crawl-delay` con `PulsoCollector/0.3`; nunca hace spoofing de User-Agent ni evade paywalls.
+
+### Validaciones duras y deduplicación
+- Solo publica automáticamente una ola si cumple **todas** las reglas: firma reconocida y habilitada, fuente verificada (sin URL sin resolver de Google News), fechas de campo concretas y coherentes (`field_end >= field_start`, `field_end <= hoy`, ventana ≤ 45 días), muestra plausible (100–100.000 si se informa), margen de error (0–20 si se informa) y consistencia numérica (suma de imagen por dirigente ≤ 102%, suma de intención de voto + indecisos ≤ 105%).
+- Notas incompletas, ambiguas o sin fechas de campo exactas se descartan y quedan registradas aparte en `poll_ingest_log` sin ensuciar `poll_waves`.
+- Deduplicación idempotente por `url_hash` (no reprocesa ni vuelve a llamar al LLM) y por clave única de ola `(firm_id, scope, field_start, field_end)` (no pisa olas ya existentes o curadas a mano).
+
+### CLI y variables de entorno
+```bash
+# Simulación sin escribir en DB (por defecto)
+python -m pulso.polls --dry-run --days 90
+
+# Publicación real (requiere CLASSIFIER_DATABASE_URL + LLM_API_KEY)
+python -m pulso.polls --write --days 7
+```
+
+Variables del cron `pulso-rss`:
+- `PULSO_POLLS_ENABLED` (`false` por defecto)
+- `PULSO_POLLS_DRY_RUN` (`false` por defecto; además hereda `--dry-run` del cron)
+- `PULSO_POLLS_DAYS` (`7` por defecto)
+- `PULSO_POLLS_TIMEOUT_SECONDS` (`180` por defecto)
+- `PULSO_POLLS_MAX_ARTICLES` (`60` por defecto), `PULSO_POLLS_MAX_RUN_COST_USD` (`0.50` por defecto)
+
+### Aplicar Fase 2 en producción (cuando haya OK)
+1. Asegurar que `deploy/pulso_index.sql` ya esté aplicado.
+2. SQL Editor de Supabase → pegar `deploy/pulso_index_auto_collector.sql` → Run.
+3. Deploy de `pulso-rss` con `PULSO_POLLS_ENABLED=true`, `PULSO_POLLS_DRY_RUN=false`.
+4. Correr una pasada histórica inicial: `python -m pulso.polls --write --days 90`.

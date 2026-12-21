@@ -209,6 +209,7 @@ def main():
                 run_crisis_agent(args)
                 run_daily_brief(args)
                 run_inconsistency(args)
+                run_polls(args, remaining=timeout - (time.monotonic() - started))
             return code
         finished = []
         timed_out = False
@@ -272,6 +273,7 @@ def main():
             run_crisis_agent(child_args)
             run_daily_brief(child_args)
             run_inconsistency(child_args)
+        run_polls(args, remaining=timeout - (time.monotonic() - started))
     # El resultado del clasificador, el detector, la visibilidad en IA, Meta Ads,
     # los anuncios de Google o la clasificación de anuncios nunca cambia el
     # código de salida del cron.
@@ -528,6 +530,37 @@ def run_inconsistency(collector_args):
                            env=child_env(COLLECTOR_ONLY, META_ADS_ONLY), prefix='inconsistency')
     except Exception as exc:
         log(event='inconsistency_error', error_type=type(exc).__name__)
+        return None
+
+
+def run_polls(collector_args, remaining=None):
+    """Colector automático de encuestas para Pulso Index. Global (una vez por corrida),
+    apagado por defecto; un fallo o falta de clave nunca rompe la recolección principal."""
+    try:
+        if os.getenv('PULSO_POLLS_ENABLED', 'false').lower() != 'true':
+            log(event='polls_skipped', reason='disabled')
+            return None
+        timeout = int(os.getenv('PULSO_POLLS_TIMEOUT_SECONDS', '180'))
+        if not 30 <= timeout <= 600:
+            raise ValueError('Invalid polls timeout')
+        if remaining is not None:
+            if remaining < 20:
+                log(event='polls_skipped', reason='no_time_left')
+                return None
+            timeout = min(timeout, remaining)
+        days = int(os.getenv('PULSO_POLLS_DAYS', '7'))
+        if not 1 <= days <= 180:
+            raise ValueError('Invalid polls days')
+        args = ['--days', str(days)]
+        if os.getenv('PULSO_POLLS_DRY_RUN', 'false').lower() == 'true' or '--dry-run' in collector_args:
+            args.append('--dry-run')
+        else:
+            args.append('--write')
+        # Misma clave LLM y rol pulso_classifier; no ve credenciales del recolector ni Meta.
+        return run_command([sys.executable, '-m', 'pulso.polls', *args], timeout,
+                           env=child_env(COLLECTOR_ONLY, META_ADS_ONLY), prefix='polls')
+    except Exception as exc:
+        log(event='polls_error', error_type=type(exc).__name__)
         return None
 
 
