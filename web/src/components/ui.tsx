@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
 import { RELEVANCE_BADGE, RELEVANCE_LABEL, RUN_STATUS_BADGE, RUN_STATUS_LABEL, SOURCE_BADGE, SOURCE_BADGE_DEFAULT, sourceLabel, TONE_BADGE, TONE_LABEL } from "@/lib/labels";
 import type { Relevance, RunStatus, Tone } from "@/lib/types";
+import { isShareView } from "@/lib/share";
 import { askHash, cardQuestion } from "@/lib/assistant/suggestions";
 
-export function InfoTip({ text, label = "Más información", ask }: { text: string; label?: string; ask?: { question: string; card?: string | null } }) {
+export async function InfoTip({ text, label = "Más información", ask }: { text: string; label?: string; ask?: { question: string; card?: string | null } }) {
+  // Link compartido: sin asistente, así que tampoco el acceso directo desde los ⓘ.
+  if (ask && (await isShareView())) ask = undefined;
   if (ask) {
     // Con pregunta: el globo es interactivo (hover o foco) y abre el asistente con contexto.
     return (

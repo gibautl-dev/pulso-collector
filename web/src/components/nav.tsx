@@ -26,14 +26,16 @@ const ICONS: Record<string, string> = {
 };
 
 /** Menú del cliente (escritorio y móvil). Temas a medida es permanente, aunque no haya temas todavía. */
-export function Nav({ slug, showAds = true, showAssistant = false }: { slug: string; showAds?: boolean; showAssistant?: boolean }) {
+export function Nav({ slug, showAds = true, showAssistant = false, showSimulator = true }: { slug: string; showAds?: boolean; showAssistant?: boolean; showSimulator?: boolean }) {
   const pathname = usePathname();
   const base = `/c/${slug}`;
   const items = [
     { href: base, label: "Tablero", icon: "tablero", active: pathname === base },
     { href: `${base}/resumen`, label: DAILY_BRIEF_SECTION_LABEL, icon: "resumen", active: pathname.startsWith(`${base}/resumen`) },
     { href: `${base}/contradicciones`, label: INCONSISTENCY_SECTION_LABEL, icon: "contradicciones", active: pathname.startsWith(`${base}/contradicciones`) },
-    { href: `${base}/simulador`, label: SIMULATOR_SECTION_LABEL, icon: "simulador", active: pathname.startsWith(`${base}/simulador`) },
+    ...(showSimulator
+      ? [{ href: `${base}/simulador`, label: SIMULATOR_SECTION_LABEL, icon: "simulador", active: pathname.startsWith(`${base}/simulador`) }]
+      : []),
     ...(showAssistant
       ? [{ href: `${base}/asistente`, label: ASSISTANT_LABEL, icon: "asistente", active: pathname.startsWith(`${base}/asistente`) }]
       : []),

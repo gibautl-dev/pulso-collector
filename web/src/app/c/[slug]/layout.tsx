@@ -11,13 +11,13 @@ import { clockFromRegion, formatDateTime } from "@/lib/time";
 
 export default async function CandidateLayout({ children, params }: LayoutProps<"/c/[slug]">) {
   const { slug } = await params;
-  const { viewer, candidate, candidates, repo } = await loadCandidate(slug);
+  const { viewer, candidate, candidates, repo, readOnly } = await loadCandidate(slug);
   const exportedAt = viewer.fixture ? await repo.dataTimestamp() : null;
   const region = regionFor(candidate.slug, candidate.country);
   const clock = clockFromRegion(region);
-  const showSwitcher = candidates.length > 1;
-  const staff = await repo.isStaff();
-  const assistant = await loadAssistantPanel(repo, candidate);
+  const showSwitcher = !readOnly && candidates.length > 1;
+  const staff = !readOnly && (await repo.isStaff());
+  const assistant = readOnly ? null : await loadAssistantPanel(repo, candidate);
 
   return (
     <div className="min-h-screen overflow-x-clip bg-slate-50 lg:flex">
@@ -33,29 +33,35 @@ export default async function CandidateLayout({ children, params }: LayoutProps<
           )}
         </div>
         <div className="px-3 pb-4">
-          <Nav slug={candidate.slug} showAds={region.showMetaAds || region.showGoogleAds} showAssistant={!!assistant} />
+          <Nav slug={candidate.slug} showAds={region.showMetaAds || region.showGoogleAds} showAssistant={!!assistant} showSimulator={!readOnly} />
         </div>
-        <div className="mt-auto hidden border-t border-slate-100 px-5 py-4 lg:block">
-          <div className="mb-3">
+        {readOnly ? (
+          <div className="mt-auto hidden border-t border-slate-100 px-5 py-4 lg:block">
             <ActiveMarketingLogo variant="mark" />
           </div>
-          <p className="truncate text-xs text-slate-500" title={viewer.email}>{viewer.email}</p>
-          {staff ? (
-            <p className="mt-2 space-y-1">
-              <Link href="/admin/rivales" className="block text-xs font-medium text-indigo-600 hover:text-indigo-500">
-                Panel Active · Rivales
-              </Link>
-              <Link href="/admin/temas" className="block text-xs font-medium text-indigo-600 hover:text-indigo-500">
-                Panel Active · Temas a medida
-              </Link>
-            </p>
-          ) : null}
-          <form action={signOut}>
-            <button type="submit" className="mt-1 text-xs font-medium text-indigo-600 hover:text-indigo-500">
-              Cerrar sesión
-            </button>
-          </form>
-        </div>
+        ) : (
+          <div className="mt-auto hidden border-t border-slate-100 px-5 py-4 lg:block">
+            <div className="mb-3">
+              <ActiveMarketingLogo variant="mark" />
+            </div>
+            <p className="truncate text-xs text-slate-500" title={viewer.email}>{viewer.email}</p>
+            {staff ? (
+              <p className="mt-2 space-y-1">
+                <Link href="/admin/rivales" className="block text-xs font-medium text-indigo-600 hover:text-indigo-500">
+                  Panel Active · Rivales
+                </Link>
+                <Link href="/admin/temas" className="block text-xs font-medium text-indigo-600 hover:text-indigo-500">
+                  Panel Active · Temas a medida
+                </Link>
+              </p>
+            ) : null}
+            <form action={signOut}>
+              <button type="submit" className="mt-1 text-xs font-medium text-indigo-600 hover:text-indigo-500">
+                Cerrar sesión
+              </button>
+            </form>
+          </div>
+        )}
       </aside>
       <div className="min-w-0 flex-1">
         {viewer.fixture && (

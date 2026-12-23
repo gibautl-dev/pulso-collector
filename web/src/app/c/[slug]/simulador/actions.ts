@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { loadCandidate } from "@/lib/context";
+import { assertWritable, loadCandidate } from "@/lib/context";
 import { LLM_NOT_CONFIGURED_MESSAGE, isMissingLlmKeyError } from "@/lib/form-action";
 import {
   QUOTA_MESSAGE,
@@ -25,6 +25,7 @@ const LEVEL_ORDER = { completo: 0, comparativo: 1, radar: 2 } as const;
  * para el autor (RLS) y redirige a la vista del resultado.
  */
 export async function simulateResponseAction(_prev: SimulateState, formData: FormData): Promise<SimulateState> {
+  await assertWritable();
   const slug = String(formData.get("slug") ?? "");
   const draft = sanitizeDraft(formData.get("draft"));
   let simId: string | null = null;

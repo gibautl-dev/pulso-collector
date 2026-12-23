@@ -2,6 +2,21 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 const PUBLIC_PATHS = ["/login", "/auth/confirm", "/auth/error"];
+const SHARE_COOKIE = "pulso_share";
+
+/**
+ * Sin sesión: un link compartido (/s/<token>) es público, y con la cookie de
+ * share se dejan pasar solo las páginas de candidato y el inicio (que redirige
+ * a su candidato). La validez del token y el candidato se verifican en el servidor.
+ */
+export function isSharePath(pathname: string): boolean {
+  return pathname === "/s" || pathname.startsWith("/s/");
+}
+
+export function shareCookieAllows(pathname: string, cookie: string | undefined): boolean {
+  if (!cookie || !/^[A-Za-z0-9_-]{32,128}$/.test(cookie)) return false;
+  return pathname === "/" || pathname === "/c" || pathname.startsWith("/c/");
+}
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -37,7 +52,13 @@ export async function updateSession(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const user = data?.claims;
 
-  if (!user && !isPublicPath(request.nextUrl.pathname)) {
+  const pathname = request.nextUrl.pathname;
+  if (
+    !user &&
+    !isPublicPath(pathname) &&
+    !isSharePath(pathname) &&
+    !shareCookieAllows(pathname, request.cookies.get(SHARE_COOKIE)?.value)
+  ) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.search = "";

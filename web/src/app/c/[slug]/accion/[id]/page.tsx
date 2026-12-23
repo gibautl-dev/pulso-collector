@@ -19,7 +19,7 @@ export const metadata = { title: `Brief · ${ACCION_SECTION_LABEL} · Pulso` };
 export default async function AccionBriefPage({ params }: PageProps<"/c/[slug]/accion/[id]">) {
   const { slug, id } = await params;
   const clock = clockFor(slug);
-  const { repo, candidate } = await loadCandidate(slug);
+  const { repo, candidate, readOnly } = await loadCandidate(slug);
   const alert = await repo.getCrisisAlert(candidate.id, id);
   if (!alert) notFound();
   const briefs = await repo.listCrisisBriefs(candidate.id, alert.id);
@@ -59,9 +59,11 @@ export default async function AccionBriefPage({ params }: PageProps<"/c/[slug]/a
           {alert.status_note ? (
             <p className="mt-3 text-xs text-slate-500">Nota del equipo: {alert.status_note}</p>
           ) : null}
-          <div className="mt-4 border-t border-slate-100 pt-4">
-            <CrisisStatusForm slug={slug} id={alert.id} current={alert.status} />
-          </div>
+          {readOnly ? null : (
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <CrisisStatusForm slug={slug} id={alert.id} current={alert.status} />
+            </div>
+          )}
         </Card>
 
         <Card title="Vigilante" subtitle="Detección por umbrales, sin modelo.">

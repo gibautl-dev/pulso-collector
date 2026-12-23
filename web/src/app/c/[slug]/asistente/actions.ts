@@ -1,6 +1,6 @@
 "use server";
 
-import { loadCandidate } from "@/lib/context";
+import { assertWritable, loadCandidate } from "@/lib/context";
 import { askAssistant } from "@/lib/assistant/agent";
 import { repoDataSource, rivalNames } from "@/lib/assistant/data";
 import { assistantCostCap, assistantLlmConfigured, createLlmClient } from "@/lib/assistant/llm";
@@ -28,6 +28,7 @@ function short(v: unknown, max: number): string | null {
  * pasan por RLS. La clave del modelo nunca sale del servidor.
  */
 export async function askAssistantAction(slug: string, payload: AskPayload): Promise<AskActionResult> {
+  await assertWritable();
   const question = sanitizeQuestion(payload?.question);
   if (!question) return { ok: false, message: "Escribí una pregunta un poco más larga." };
   const { repo, candidate } = await loadCandidate(String(slug));

@@ -170,5 +170,8 @@ export async function getRepo(): Promise<PulsoRepo> {
     return FixtureRepo.load(process.env.PULSO_FIXTURE_PATH!);
   }
   const { SupabaseRepo } = await import("./supabase");
+  const { getActiveShare, createShareClient } = await import("@/lib/share");
+  const share = await getActiveShare();
+  if (share) return SupabaseRepo.fromClient(createShareClient(share.token));
   return SupabaseRepo.create();
 }

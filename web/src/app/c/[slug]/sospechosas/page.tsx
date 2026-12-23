@@ -34,7 +34,7 @@ export default async function SuspiciousAccountsPage({
   const sp = await searchParams;
   const filters = parseSuspiciousFilters(sp);
   const days = PERIODS.includes(Number(sp.dias)) ? Number(sp.dias) : 7;
-  const { repo, candidate } = await loadCandidate(slug);
+  const { repo, candidate, readOnly } = await loadCandidate(slug);
   const ts = await repo.dataTimestamp();
   const now = ts ? new Date(ts) : new Date();
   const since = new Date(now.getTime() - days * 86400000).toISOString();
@@ -155,7 +155,7 @@ export default async function SuspiciousAccountsPage({
         ) : (
           <ul>
             {accounts.map((account) => (
-              <SuspiciousAccountCard key={account.id} account={account} slug={slug} />
+              <SuspiciousAccountCard key={account.id} account={account} slug={slug} readOnly={readOnly} />
             ))}
           </ul>
         )}
