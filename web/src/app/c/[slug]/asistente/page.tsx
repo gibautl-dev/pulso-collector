@@ -9,7 +9,8 @@ export const metadata = { title: `${ASSISTANT_LABEL} · Pulso` };
 
 export default async function AsistentePage({ params }: PageProps<"/c/[slug]/asistente">) {
   const { slug } = await params;
-  const { repo, candidate } = await loadCandidate(slug);
+  const { repo, candidate, readOnly } = await loadCandidate(slug);
+  if (readOnly) notFound();
   const panel = await loadAssistantPanel(repo, candidate);
   if (!panel) notFound();
   return (

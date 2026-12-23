@@ -650,6 +650,8 @@ export class SupabaseRepo implements PulsoRepo {
   async isStaff() {
     const res = await this.db.from("pulso_staff").select("user_id").limit(1);
     if (res.error) {
+      // Link compartido (rol anon): sin acceso a pulso_staff => nunca es staff.
+      if (res.error.code === "42501") return false;
       if (isMissingRelation(res.error)) return false;
       throw new Error(`Error leyendo el equipo: ${res.error.message}`);
     }

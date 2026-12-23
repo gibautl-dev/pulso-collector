@@ -63,7 +63,7 @@ function MissingQuote({ title }: { title: string }) {
   );
 }
 
-export function InconsistencyAlertCard({ alert, slug, timeZone }: { alert: InconsistencyAlert; slug: string; timeZone: string }) {
+export function InconsistencyAlertCard({ alert, slug, timeZone, readOnly = false }: { alert: InconsistencyAlert; slug: string; timeZone: string; readOnly?: boolean }) {
   const titles = sideTitles(alert);
   const gap = daysLabel(alert.days_between);
   return (
@@ -117,7 +117,7 @@ export function InconsistencyAlertCard({ alert, slug, timeZone }: { alert: Incon
         </summary>
         <div className="mt-3">
           {alert.status_note ? <p className="mb-2 text-xs text-slate-600">Nota: {alert.status_note}</p> : null}
-          <InconsistencyStatusForm slug={slug} id={alert.id} current={alert.status} />
+          {readOnly ? null : <InconsistencyStatusForm slug={slug} id={alert.id} current={alert.status} />}
         </div>
       </details>
     </article>

@@ -17,7 +17,7 @@ export const metadata = { title: `${INCONSISTENCY_SECTION_LABEL} · Pulso` };
 export default async function ContradiccionesPage({ params }: PageProps<"/c/[slug]/contradicciones">) {
   const { slug } = await params;
   const clock = clockFor(slug);
-  const { repo, candidate } = await loadCandidate(slug);
+  const { repo, candidate, readOnly } = await loadCandidate(slug);
   const [rows, scan] = await Promise.all([
     repo.listInconsistencyAlerts(candidate.id),
     repo.getInconsistencyScan(candidate.id),
@@ -74,7 +74,7 @@ export default async function ContradiccionesPage({ params }: PageProps<"/c/[slu
             </EmptyState>
           </Card>
         ) : (
-          alerts.map((a) => <InconsistencyAlertCard key={a.id} alert={a} slug={slug} timeZone={clock.timeZone} />)
+          alerts.map((a) => <InconsistencyAlertCard key={a.id} alert={a} slug={slug} timeZone={clock.timeZone} readOnly={readOnly} />)
         )}
       </div>
     </>

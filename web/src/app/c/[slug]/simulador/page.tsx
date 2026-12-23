@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { Card, PageHeader } from "@/components/ui";
 import { SimulatorForm } from "@/components/response-simulator-form";
 import { HistoryList, RiskHero, SegmentCard, SuggestedVersion, TopicChips } from "@/components/response-simulator";
@@ -11,7 +12,8 @@ export default async function SimuladorPage({ params, searchParams }: PageProps<
   const { slug } = await params;
   const sp = await searchParams;
   const clock = clockFor(slug);
-  const { repo, candidate } = await loadCandidate(slug);
+  const { repo, candidate, readOnly } = await loadCandidate(slug);
+  if (readOnly) notFound();
   const history = await repo.listResponseSimulations(candidate.id, 8);
   const wanted = typeof sp.sim === "string" ? sp.sim : null;
   const sim = wanted ? (history.find((h) => h.id === wanted) ?? (await repo.getResponseSimulation(candidate.id, wanted))) : null;

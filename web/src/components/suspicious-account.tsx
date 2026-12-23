@@ -16,7 +16,7 @@ const ACTIONS: { status: SuspiciousStatus; label: string }[] = [
   { status: "reported_manual", label: "Denunciada a mano" },
 ];
 
-export function SuspiciousAccountCard({ account, slug }: { account: SuspiciousAccount; slug: string }) {
+export function SuspiciousAccountCard({ account, slug, readOnly = false }: { account: SuspiciousAccount; slug: string; readOnly?: boolean }) {
   const clock = clockFor(slug);
   const label = suspiciousAccountLabel(account);
   const created = account.account_created_at
@@ -99,7 +99,7 @@ export function SuspiciousAccountCard({ account, slug }: { account: SuspiciousAc
         </ul>
       </details>
 
-      <form action={updateSuspiciousStatus} className="mt-4 rounded-lg border border-slate-200 p-3">
+      {readOnly ? null : <form action={updateSuspiciousStatus} className="mt-4 rounded-lg border border-slate-200 p-3">
         <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="id" value={account.id} />
         <label className="block">
@@ -136,7 +136,7 @@ export function SuspiciousAccountCard({ account, slug }: { account: SuspiciousAc
             Estado actualizado el {formatDateTime(account.status_updated_at, clock)} ({clock.tzLabel})
           </p>
         )}
-      </form>
+      </form>}
     </li>
   );
 }

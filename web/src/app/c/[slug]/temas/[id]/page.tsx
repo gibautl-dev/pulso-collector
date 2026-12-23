@@ -19,7 +19,7 @@ export const metadata = { title: `${CUSTOM_TOPICS_SECTION_LABEL} · Pulso` };
 export default async function TemaDetailPage({ params }: PageProps<"/c/[slug]/temas/[id]">) {
   const { slug, id } = await params;
   const clock = clockFor(slug);
-  const { repo, candidate } = await loadCandidate(slug);
+  const { repo, candidate, readOnly } = await loadCandidate(slug);
   const topic = await repo.getCustomTopic(candidate.id, id);
   if (!topic) notFound();
   const ts = await repo.dataTimestamp();
@@ -86,7 +86,7 @@ export default async function TemaDetailPage({ params }: PageProps<"/c/[slug]/te
           title="Analista del tema"
           subtitle="Un resumen para que una persona lo revise. Pulso no publica nada."
         >
-          <TopicSummaryForm slug={slug} topicId={topic.id} hasLatest={Boolean(latest)} />
+          {readOnly ? null : <TopicSummaryForm slug={slug} topicId={topic.id} hasLatest={Boolean(latest)} />}
           {latest ? (
             <div>
               <p className="rounded-md border border-amber-100 bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
@@ -131,7 +131,7 @@ export default async function TemaDetailPage({ params }: PageProps<"/c/[slug]/te
                   ))}
                 </ul>
               </div>
-              {latest.status === "draft" ? (
+              {latest.status === "draft" && !readOnly ? (
                 <div className="mt-4 flex flex-wrap gap-2">
                   <form action={updateTopicSummaryStatusAction}>
                     <input type="hidden" name="slug" value={slug} />

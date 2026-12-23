@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { loadCandidate } from "@/lib/context";
+import { assertWritable, loadCandidate } from "@/lib/context";
 import { isCrisisStatus } from "@/lib/types";
 
 /** Una persona del equipo marca la alerta. No se publica ni se responde nada. */
 export async function updateInconsistencyAlertStatus(formData: FormData): Promise<void> {
+  await assertWritable();
   const slug = String(formData.get("slug") ?? "");
   const id = String(formData.get("id") ?? "");
   const status = String(formData.get("status") ?? "");

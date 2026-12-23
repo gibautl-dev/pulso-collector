@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { loadCandidate } from "@/lib/context";
+import { assertWritable, loadCandidate } from "@/lib/context";
 import { isCrisisStatus } from "@/lib/types";
 
 export async function updateCrisisAlertStatus(formData: FormData): Promise<void> {
+  await assertWritable();
   const slug = String(formData.get("slug") ?? "");
   const id = String(formData.get("id") ?? "");
   const status = String(formData.get("status") ?? "");

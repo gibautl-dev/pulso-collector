@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireViewer } from "@/lib/context";
+import { getActiveShare } from "@/lib/share";
 import { getRepo } from "@/lib/data/repo";
 import { Brand } from "@/components/brand";
 import { signOut } from "@/app/auth/actions";
@@ -10,6 +11,11 @@ import { regionFor } from "@/lib/region";
 
 export default async function Home() {
   const viewer = await requireViewer();
+  if (viewer.share) {
+    const share = await getActiveShare();
+    if (share) redirect(`/c/${share.slug}`);
+    redirect("/login");
+  }
   const repo = await getRepo();
   const candidates = await repo.listCandidates();
   const jar = await cookies();

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { loadCandidate } from "@/lib/context";
+import { assertWritable, loadCandidate } from "@/lib/context";
 import { CUSTOM_TOPIC_SUMMARY_PROMPT_VERSION, computeTopicStats } from "@/lib/custom-topics";
 import { requestTopicSummary, topicLlmConfigured } from "@/lib/custom-topics-llm";
 import { regionFor } from "@/lib/region";
@@ -9,6 +9,7 @@ import { llmActionError, LLM_NOT_CONFIGURED_MESSAGE, type FormActionState } from
 import type { CustomTopicSummaryStatus } from "@/lib/types";
 
 export async function requestTopicSummaryAction(_prev: FormActionState, formData: FormData): Promise<FormActionState> {
+  await assertWritable();
   try {
     const slug = String(formData.get("slug") ?? "");
     const topicId = String(formData.get("topic_id") ?? "");
@@ -55,6 +56,7 @@ export async function requestTopicSummaryAction(_prev: FormActionState, formData
 }
 
 export async function updateTopicSummaryStatusAction(formData: FormData) {
+  await assertWritable();
   const slug = String(formData.get("slug") ?? "");
   const topicId = String(formData.get("topic_id") ?? "");
   const summaryId = String(formData.get("summary_id") ?? "");
