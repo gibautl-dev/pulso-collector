@@ -1,6 +1,8 @@
 """Resolución previa al guardado. El RPC de Google es no documentado y puede cambiar."""
+import asyncio
 import base64
 import json
+import os
 import httpx
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
@@ -42,7 +44,32 @@ def rpc_url(body):
                     return normalize_url(decoded[1])
     raise ValueError('google_news_rpc_unresolved')
 
+# Tope duro para resolver un artículo (página de Google + batchexecute + redirect del editor).
+RESOLVE_DEADLINE_SECONDS = 45.0
+
+
+def resolve_deadline_seconds():
+    raw = os.getenv("PULSO_GOOGLE_NEWS_RESOLVE_TIMEOUT_SECONDS")
+    if raw:
+        try:
+            value = float(raw)
+            if 5 <= value <= 180:
+                return value
+        except ValueError:
+            pass
+    return RESOLVE_DEADLINE_SECONDS
+
+
 async def resolve_article(client,url,settings):
+    deadline = resolve_deadline_seconds()
+    try:
+        async with asyncio.timeout(deadline):
+            return await _resolve_article(client,url,settings)
+    except TimeoutError as exc:
+        raise TimeoutError("google_news_resolve_timeout") from exc
+
+
+async def _resolve_article(client,url,settings):
     from .rss_media import request_feed, Retryable
     url=normalize_url(url)
     if urlsplit(url).hostname != 'news.google.com': return url

@@ -41,6 +41,8 @@ class CronDiscoversDbRivalsTests(unittest.TestCase):
         env = {
             "DATABASE_URL": "postgresql://pulso@localhost/postgres",
             "PULSO_CANDIDATES": "axel-kicillof,pedro-sanchez",
+            # Este test verifica el orden base; la rotación por franja se prueba aparte.
+            "PULSO_ROTATE_CANDIDATES": "false",
             "PULSO_CLASSIFY_ENABLED": "true",
             "PULSO_AI_VISIBILITY_ENABLED": "true",
             "PULSO_META_ADS_ENABLED": "true",

@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 import calendar
 import json
@@ -188,7 +189,33 @@ def format_feed_error(index, exc, url):
     return " ".join(parts)
 
 
+# Tope duro por llamada de red (incluye DNS, redirects, lectura lenta y reintentos).
+# El timeout de httpx es por operación: una respuesta que gotea bytes nunca lo dispara.
+REQUEST_DEADLINE_SECONDS = 60.0
+
+
+def request_deadline_seconds(settings):
+    raw = os.getenv("PULSO_REQUEST_DEADLINE_SECONDS")
+    if raw:
+        try:
+            value = float(raw)
+            if 5 <= value <= 300:
+                return value
+        except ValueError:
+            pass
+    return max(REQUEST_DEADLINE_SECONDS, float(getattr(settings, "timeout_seconds", 20) or 20) * 3)
+
+
 async def request_feed(client, url, settings, headers, *, return_final=False, data=None):
+    deadline = request_deadline_seconds(settings)
+    try:
+        async with asyncio.timeout(deadline):
+            return await _request_feed(client, url, settings, headers, return_final=return_final, data=data)
+    except TimeoutError as exc:
+        raise httpx.ReadTimeout(f"request_deadline_exceeded_{int(deadline)}s") from exc
+
+
+async def _request_feed(client, url, settings, headers, *, return_final=False, data=None):
     # No se siguen redirects sin validar cada destino; máximo cinco saltos.
     async for attempt in AsyncRetrying(
             stop=stop_after_attempt(3),
@@ -233,6 +260,22 @@ def google_news_locale(config, slug=None):
     return {"hl": hl, "gl": gl, "ceid": ceid}
 
 
+# Presupuesto total de la fuente Google News por candidato (feed + resolución de links).
+GOOGLE_NEWS_BUDGET_SECONDS = 240.0
+
+
+def google_news_budget_seconds():
+    raw = os.getenv("PULSO_GOOGLE_NEWS_BUDGET_SECONDS")
+    if raw:
+        try:
+            value = float(raw)
+            if 30 <= value <= 900:
+                return value
+        except ValueError:
+            pass
+    return GOOGLE_NEWS_BUDGET_SECONDS
+
+
 class RSSSource(Source):
     def __init__(self, name: SourceName, settings: Settings):
         self.name, self.settings = name, settings
@@ -254,6 +297,10 @@ class RSSSource(Source):
         if not feeds:
             result.errors.append("no_feeds_configured")
             return result
+        news_deadline = None
+        if self.name == SourceName.NEWS:
+            news_budget = google_news_budget_seconds()
+            news_deadline = time.monotonic() + news_budget
         async with httpx.AsyncClient(timeout=self.settings.timeout_seconds,follow_redirects=False,
                 trust_env=self.settings.http_trust_env,headers=client_headers(self.settings)) as client:
             last_hit = {}
@@ -277,6 +324,18 @@ class RSSSource(Source):
                         if parsed.bozo: raise ValueError("malformed_feed")
                         resolution_failed = False
                         for entry in parsed.entries:
+                            if news_deadline is not None and time.monotonic() >= news_deadline:
+                                # Presupuesto agotado: se conservan las menciones ya resueltas,
+                                # no se adelanta el ETag y el resto se reintenta en la próxima corrida.
+                                resolution_failed = True
+                                result.soft_failure = True
+                                result.errors.append(f"feed_{index}: google_news_budget_exceeded")
+                                print(json.dumps({"event": "source_budget_exceeded", "source": self.name.value,
+                                                  "candidate": getattr(candidate, "slug", None),
+                                                  "budget_seconds": news_budget,
+                                                  "mentions_kept": len(result.mentions)},
+                                                 ensure_ascii=False), flush=True)
+                                break
                             try:
                                 title = plain(entry.get("title",""))
                                 content = plain(entry.get("summary", "") or " ".join(c.get("value","") for c in entry.get("content",[])))

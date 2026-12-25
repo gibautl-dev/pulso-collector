@@ -54,6 +54,26 @@ def adapter_for(source, settings, youtube_channels=None):
         return GdeltSource(settings)
     return RSSSource(source, settings)
 
+# Presupuesto por fuente y candidato. Google News tiene además su propio corte interno
+# que conserva las menciones ya resueltas; este es el respaldo para cualquier fuente.
+DEFAULT_SOURCE_BUDGET_SECONDS = 300.0
+SOURCE_BUDGET_DEFAULTS = {'google_news': 330.0}
+
+
+def source_budget_seconds(source):
+    default = SOURCE_BUDGET_DEFAULTS.get(source, DEFAULT_SOURCE_BUDGET_SECONDS)
+    for key in (f"PULSO_SOURCE_BUDGET_{source.upper()}_SECONDS", "PULSO_SOURCE_BUDGET_SECONDS"):
+        raw = os.getenv(key)
+        if raw:
+            try:
+                value = float(raw)
+                if 10 <= value <= 1000:
+                    return value
+            except ValueError:
+                pass
+    return default
+
+
 async def collect(args):
     settings = Settings.from_env()
     db = Database(settings.database_url)
@@ -86,8 +106,15 @@ async def collect(args):
                 channels = db.youtube_channels()
                 log(source=config.source,curated_channels=len(channels))
             adapter = adapter_for(SourceName(config.source),settings,channels)
+            budget = source_budget_seconds(config.source)
             try:
-                result = await adapter.fetch(candidate,since,effective)
+                # Presupuesto por fuente: si una fuente se cuelga, se corta y siguen las demás.
+                async with asyncio.timeout(budget):
+                    result = await adapter.fetch(candidate,since,effective)
+            except TimeoutError:
+                log(event='source_budget_exceeded', source=config.source, candidate=candidate.slug,
+                    budget_seconds=budget, action='continue_next_source')
+                result = FetchResult(errors=['source_budget_exceeded'], cursor=config.cursor, soft_failure=True)
             except Exception as exc:
                 result = FetchResult(errors=[type(exc).__name__],cursor=config.cursor)
             results.append(result)

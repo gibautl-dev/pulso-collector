@@ -170,6 +170,45 @@ def discover_collectable_plans(env_slugs, database_url=None, states=None):
 
 
 
+# Presupuesto por candidato: un candidato colgado no puede consumir toda la corrida.
+DEFAULT_CANDIDATE_TIMEOUT_SECONDS = 480
+# Tiempo mínimo que se reserva para cada candidato que falta.
+MIN_CANDIDATE_SLICE_SECONDS = 90
+
+
+def candidate_timeout_seconds():
+    raw = os.getenv('PULSO_CANDIDATE_TIMEOUT_SECONDS')
+    if raw:
+        try:
+            value = int(raw)
+            if 30 <= value <= 1100:
+                return value
+        except ValueError:
+            pass
+    return DEFAULT_CANDIDATE_TIMEOUT_SECONDS
+
+
+def candidate_budget(remaining, later_candidates, cap=None):
+    """Tope para este candidato: su presupuesto, sin comerse la reserva de los que faltan."""
+    cap = candidate_timeout_seconds() if cap is None else cap
+    reserve = max(0, later_candidates) * MIN_CANDIDATE_SLICE_SECONDS
+    # Nunca dejar a este candidato con menos de 30 s si todavía hay tiempo global.
+    reserve = min(reserve, max(0.0, remaining - 30))
+    return max(1.0, min(float(cap), remaining - reserve))
+
+
+def rotate_plans(plans, now=None):
+    """Rota el orden por franja de 20 minutos para que no siempre empiece el mismo candidato."""
+    plans = list(plans)
+    if len(plans) < 2:
+        return plans
+    if os.getenv('PULSO_ROTATE_CANDIDATES', 'true').lower() == 'false':
+        return plans
+    slot = int((time.time() if now is None else now) // 1200)
+    offset = slot % len(plans)
+    return plans[offset:] + plans[:offset]
+
+
 def main():
     try:
         timeout = int(os.getenv('PULSO_RUN_TIMEOUT_SECONDS', '900'))
@@ -214,23 +253,31 @@ def main():
         finished = []
         timed_out = False
         cancelled = False
-        for plan in plans:
+        plans = rotate_plans(plans)
+        if len(plans) > 1:
+            log(event='cron_candidate_order', candidates=[plan.slug for plan in plans])
+        for index, plan in enumerate(plans):
             remaining = timeout - (time.monotonic() - started)
             if remaining < 30:
                 timed_out = True
-                log(event='cron_timeout', timeout_seconds=timeout, pending_candidate=plan.slug)
+                log(event='cron_timeout', timeout_seconds=timeout, pending_candidate=plan.slug,
+                    pending_candidates=[p.slug for p in plans[index:]])
                 break
+            budget = candidate_budget(remaining, len(plans) - index - 1)
             child_args = args_for_slug(args, plan.slug)
-            log(event='cron_candidate_started', candidate=plan.slug)
+            log(event='cron_candidate_started', candidate=plan.slug, budget_seconds=round(budget, 1))
             code = run_command(
                 [sys.executable, '-m', 'pulso.collect_rss', *child_args],
-                remaining,
+                budget,
                 env=child_env(CLASSIFIER_ONLY, META_ADS_ONLY),
             )
             if code == 124:
                 timed_out = True
-                log(event='cron_candidate_timeout', candidate=plan.slug)
-                break
+                log(event='cron_candidate_timeout', candidate=plan.slug, budget_seconds=round(budget, 1),
+                    action='continue_next_candidate')
+                # Lo recolectado antes del corte ya quedó guardado; los pasos posteriores igual corren.
+                finished.append((plan, code, child_args))
+                continue
             if code == 143:
                 cancelled = True
                 break
@@ -238,7 +285,8 @@ def main():
     except Exception as exc:
         log(event='cron_error', error_type=type(exc).__name__)
         return 2
-    if not timed_out and not cancelled:
+    if not cancelled:
+        # Un candidato cortado por presupuesto no saltea los pasos posteriores de los demás.
         for plan, _collect_code, child_args in finished:
             slug = plan.slug
             run_classifier(child_args)
